@@ -1,3 +1,5 @@
+const fs = require("fs");
+const path = require("path");
 const {
   extractJson,
   deterministicScore,
@@ -50,4 +52,37 @@ assert(pass.gate.regression_detected === false, "no regression in healthy mock")
 const bad = runSuite(true);
 console.log("REGRESSION suite", JSON.stringify({ v1: bad.v1, v2: bad.v2, gate: bad.gate }, null, 2));
 assert(bad.gate.regression_detected === true, "simulate_regression should trip the gate");
+
+function assertSame(actual, expected, label) {
+  if (Array.isArray(expected)) {
+    assert(Array.isArray(actual), `${label} should be an array`);
+    assert(actual.length === expected.length, `${label} length ${actual.length} !== ${expected.length}`);
+    expected.forEach((item, i) => assertSame(actual[i], item, `${label}[${i}]`));
+    return;
+  }
+  if (expected && typeof expected === "object") {
+    const actualKeys = Object.keys(actual).sort();
+    const expectedKeys = Object.keys(expected).sort();
+    assert(
+      JSON.stringify(actualKeys) === JSON.stringify(expectedKeys),
+      `${label} keys ${JSON.stringify(actualKeys)} !== ${JSON.stringify(expectedKeys)}`
+    );
+    expectedKeys.forEach((key) => assertSame(actual[key], expected[key], `${label}.${key}`));
+    return;
+  }
+  assert(actual === expected, `${label}: ${JSON.stringify(actual)} !== ${JSON.stringify(expected)}`);
+}
+
+function assertSuiteMatchesExample(suite, fileName) {
+  const file = path.join(__dirname, "..", "examples", fileName);
+  const metrics = JSON.parse(fs.readFileSync(file, "utf8")).metrics;
+  assertSame(suite.v1, metrics.v1_baseline, `${fileName} v1_baseline`);
+  assertSame(suite.v2, metrics.v2_candidate, `${fileName} v2_candidate`);
+  assertSame(suite.gate.regression_detected, metrics.regression_detected, `${fileName} regression_detected`);
+  assertSame(suite.gate.reasons, metrics.reasons, `${fileName} reasons`);
+  assertSame(suite.gate.delta, metrics.delta, `${fileName} delta`);
+}
+
+assertSuiteMatchesExample(pass, "eval-20261127-205959-mock-pass.json");
+assertSuiteMatchesExample(bad, "eval-20261127-210034-mock-regression.json");
 console.log("ALL TESTS PASSED");
