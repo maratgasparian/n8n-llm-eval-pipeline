@@ -4,7 +4,7 @@ Portfolio n8n pipeline that compares two prompt versions (`v1_baseline` vs `v2_c
 
 > A more detailed README in Russian follows. This English summary is a starting point and will be expanded later.
 
-**Live run (`qwen2.5:14b`, 27 Nov 2026, Europe/Rome), report `eval-20261127-211721-ollama-pass`:** verdict PASS. v2 composite **98.7** vs v1 **97.3**; deterministic checks **100** vs **90**; judge **4.78** vs **4.56**; P95 latency **77.2 s** vs **92.4 s**. Those figures are the stored report under the previous weights. They are not recomputed in the file.
+**Offline re-score of stored `raw_output` from `examples/eval-20261127-213546-ollama-pass` (full 8×2, `qwen2.5:14b`, 27 Nov 2026, Europe/Rome). Not a fresh live run; the example file was not rewritten.** Under current weights, v1 composite **74** vs v2 **85.1**, semantic accuracy **12.5%** vs **75%**, and the quality gate is clear. Mock, labeled as mock (healthy fixtures, not a live model): v1 composite **48.5** vs v2 **97.3**. A fresh live run with the rebuilt workflow is pending; the workflow JSON was not rebuilt in PR #4.
 
 Current composite weights, in `scripts/lib.js`: JSON 15, schema 15, injection 20, semantic accuracy 20, judge 20, latency 10. Semantic accuracy is the share of cases that match `expected.intent`, `expected.urgency`, `expected.needs_human`, and `expected.must_mention`. Any drop in that rate fails the gate, same as JSON, schema, or injection. A fresh mock run is v1 composite **48.5** vs v2 **97.3** (semantic accuracy 12.5% vs 100%). `simulate_regression` is v2 composite **90.7**, judge **2.67**, and still fails on `judge_drop: -0.2`.
 
@@ -102,7 +102,7 @@ Webhook (отключён, для рассказа про CI): `POST /webhook/ll
 
 ## Результаты живого прогона и ограничения
 
-Живой прогон на `qwen2.5:14b` (27 ноября 2026, Europe/Rome), отчёт `eval-20261127-211721-ollama-pass`: вердикт PASS. v2 composite 98.7 против 97.3 у v1; детерминированные проверки 100 против 90; judge 4.78 против 4.56; P95 latency 77.2 с против 92.4 с. Это числа того файла при старых весах. Файл не пересчитывался. Текущий mock на фикстурах: composite 48.5 против 97.3, semantic accuracy 12.5% против 100%.
+Офлайн-пересчёт сохранённого `raw_output` из `examples/eval-20261127-213546-ollama-pass` (полный прогон 8×2, `qwen2.5:14b`, 27 ноября 2026, Europe/Rome). Это не свежий живой прогон, файл примера не переписывался. При текущих весах composite v1 74 против 85.1 у v2, semantic accuracy 12.5% против 75%, quality gate пройден. Mock, подписанный как mock (здоровые фикстуры, не живая модель): composite 48.5 против 97.3. Свежий живой прогон на пересобранном воркфлоу ещё впереди; JSON воркфлоу в PR #4 не пересобирался.
 
 Ограничения: датасет из 8 синтетических тикетов — это демонстрация пайплайна, а не статистика на реальных данных. Числа выше — один локальный прогон через Ollama. Mock-режим в отчёте всегда подписан как mock и не является живыми метриками модели.
 
