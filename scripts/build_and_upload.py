@@ -1,0 +1,583 @@
+#!/usr/bin/env python3
+"""Build and upload the LLM Eval workflows to local n8n. Never prints the API key."""
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+import sys
+import uuid
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SCRIPTS = ROOT / "scripts"
+NODES = SCRIPTS / "nodes"
+LIB_PATH = SCRIPTS / "lib.js"
+API = "http://127.0.0.1:5678/api/v1"
+KEY_FILE = Path.home() / ".n8n-local-api-key"
+
+STICKY_COLORS = {
+    "yellow": 1,
+    "gray": 2,
+    "red": 3,
+    "green": 4,
+    "blue": 5,
+    "purple": 6,
+    "orange": 7,
+}
+
+
+def uid() -> str:
+    return str(uuid.uuid4())
+
+
+def load_key() -> str:
+    raw = KEY_FILE.read_text(encoding="utf-8").strip()
+    # Guard against accidental repeated paste from hidden terminal input.
+    if len(raw) >= 80:
+        fourth = len(raw) // 4
+        if fourth * 4 == len(raw) and raw[:fourth] * 4 == raw:
+            raw = raw[:fourth]
+    if not raw:
+        raise SystemExit("API key file is empty")
+    return raw
+
+
+def api_key() -> str:
+    return load_key()
+
+
+def lib_source() -> str:
+    text = LIB_PATH.read_text(encoding="utf-8")
+    text = re.sub(r"\nmodule\.exports\s*=\s*\{[\s\S]*\}\s*;\s*$", "\n", text)
+    return text.strip() + "\n\n"
+
+
+def code(name: str) -> str:
+    return lib_source() + (NODES / name).read_text(encoding="utf-8")
+
+
+def node(**kwargs):
+    n = {
+        "id": kwargs.pop("id", uid()),
+        "name": kwargs.pop("name"),
+        "type": kwargs.pop("type"),
+        "typeVersion": kwargs.pop("typeVersion"),
+        "position": kwargs.pop("position"),
+        "parameters": kwargs.pop("parameters", {}),
+    }
+    for k, v in kwargs.items():
+        n[k] = v
+    return n
+
+
+def sticky(content: str, position, width=360, height=240, color="blue"):
+    return node(
+        name=f"Note {uid()[:8]}",
+        type="n8n-nodes-base.stickyNote",
+        typeVersion=1,
+        position=list(position),
+        parameters={
+            "content": content,
+            "width": width,
+            "height": height,
+            "color": STICKY_COLORS[color],
+        },
+    )
+
+
+def if_true(left: str, *, name: str, position):
+    return node(
+        name=name,
+        type="n8n-nodes-base.if",
+        typeVersion=2.4,
+        position=list(position),
+        parameters={
+            "conditions": {
+                "combinator": "and",
+                "options": {
+                    "caseSensitive": True,
+                    "leftValue": "",
+                    "typeValidation": "strict",
+                    "version": 2,
+                },
+                "conditions": [
+                    {
+                        "id": uid(),
+                        "leftValue": left,
+                        "rightValue": "",
+                        "operator": {"type": "boolean", "operation": "true", "singleValue": True},
+                    }
+                ],
+            },
+            "looseTypeValidation": False,
+        },
+    )
+
+
+def http_json(name, url, json_body_expr, position, timeout, *, method="POST"):
+    params = {
+        "method": method,
+        "url": url,
+        "authentication": "none",
+        "sendQuery": False,
+        "sendHeaders": False,
+        "options": {
+            "timeout": timeout,
+            "response": {
+                "response": {
+                    "fullResponse": True,
+                    "neverError": True,
+                    "responseFormat": "json",
+                }
+            },
+        },
+    }
+    if method != "GET":
+        params.update({
+            "sendBody": True,
+            "contentType": "json",
+            "specifyBody": "json",
+            "jsonBody": json_body_expr,
+        })
+    return node(
+        name=name,
+        type="n8n-nodes-base.httpRequest",
+        typeVersion=4.5,
+        position=list(position),
+        parameters=params,
+        onError="continueRegularOutput",
+        retryOnFail=(method != "GET"),
+        maxTries=2,
+        waitBetweenTries=3000,
+    )
+
+
+def code_node(name, js, position, *, mode="runOnceForAllItems"):
+    return node(
+        name=name,
+        type="n8n-nodes-base.code",
+        typeVersion=2,
+        position=list(position),
+        parameters={
+            "mode": mode,
+            "language": "javaScript",
+            "jsCode": js,
+        },
+    )
+
+
+def convert_text(name, source, filename_expr, position):
+    return node(
+        name=name,
+        type="n8n-nodes-base.convertToFile",
+        typeVersion=1.2,
+        position=list(position),
+        parameters={
+            "operation": "toText",
+            "sourceProperty": source,
+            "binaryPropertyName": "data",
+            "options": {"fileName": filename_expr, "encoding": "utf8"},
+        },
+    )
+
+
+def write_file(name, path_expr, position):
+    return node(
+        name=name,
+        type="n8n-nodes-base.readWriteFile",
+        typeVersion=1.1,
+        position=list(position),
+        parameters={
+            "operation": "write",
+            "fileName": path_expr,
+            "dataPropertyName": "data",
+            "options": {"append": False},
+        },
+    )
+
+
+def conn(src, dst, output=0):
+    return src, dst, output
+
+
+def connections(pairs):
+    out = {}
+    for src, dst, output in pairs:
+        out.setdefault(src, {}).setdefault("main", [])
+        mains = out[src]["main"]
+        while len(mains) <= output:
+            mains.append([])
+        mains[output].append({"node": dst, "type": "main", "index": 0})
+    return out
+
+
+def build_error_workflow():
+    n_trigger = node(
+        name="Error Trigger",
+        type="n8n-nodes-base.errorTrigger",
+        typeVersion=1,
+        position=[0, 300],
+        parameters={},
+    )
+    n_format = code_node("Format Error Report", code("error_format.js"), [320, 300])
+    n_convert = convert_text(
+        "Convert Error File",
+        "markdown",
+        "={{ $json.report_path }}",
+        [640, 300],
+    )
+    n_write = write_file(
+        "Write Error Report",
+        "={{ $('Format Error Report').item.json.report_path }}",
+        [960, 300],
+    )
+    notes = [
+        sticky(
+            "## Error Workflow\n\n**Что это в n8n:** `Error Trigger` + `settings.errorWorkflow`.\n\nЕсли основной пайплайн падает, n8n запускает этот воркфлоу **один раз** (не в цикле). Отчёт пишется в локальный файл — без Slack и внешних сообщений.\n\n**Для интервью:** «я отдельно проектирую failure path, а не только happy path».\n\nЧтобы это заработало в бою, воркфлоу нужно опубликовать. Сейчас он специально не опубликован.",
+            [-40, 20],
+            width=420,
+            height=320,
+            color="red",
+        ),
+        sticky(
+            "## Запись на диск\n\nConvert to File → Read/Write Files from Disk.\n\nПо умолчанию n8n разрешает писать только в `~/.n8n-files`. Это ограничение безопасности (`N8N_RESTRICT_FILE_ACCESS_TO`), а не баг.",
+            [600, 20],
+            width=380,
+            height=240,
+            color="yellow",
+        ),
+    ]
+    nodes = [n_trigger, n_format, n_convert, n_write, *notes]
+    links = [
+        conn("Error Trigger", "Format Error Report"),
+        conn("Format Error Report", "Convert Error File"),
+        conn("Convert Error File", "Write Error Report"),
+    ]
+    return {
+        "name": "LLM Eval - Error Handler",
+        "nodes": nodes,
+        "connections": connections(links),
+        "settings": {
+            "executionOrder": "v1",
+            "timezone": "Europe/Rome",
+            "saveDataErrorExecution": "all",
+            "saveDataSuccessExecution": "all",
+            "saveManualExecutions": True,
+        },
+    }
+
+
+def build_main_workflow(error_id: str | None):
+    webhook_id = uid()
+    n_manual = node(
+        name="Run Eval Now",
+        type="n8n-nodes-base.manualTrigger",
+        typeVersion=1,
+        position=[0, 420],
+        parameters={},
+        notes="Основной триггер для демо на интервью: кнопка Test workflow / Execute.",
+        notesInFlow=True,
+    )
+    n_webhook = node(
+        name="CI Webhook",
+        type="n8n-nodes-base.webhook",
+        typeVersion=2.2,
+        position=[0, 680],
+        webhookId=webhook_id,
+        disabled=True,
+        parameters={
+            "httpMethod": "POST",
+            "path": "llm-eval/run",
+            "authentication": "none",
+            "responseMode": "lastNode",
+            "responseData": "firstEntryJson",
+            "options": {},
+        },
+        notes="Отключён. Для интервью: так eval встраивают в CI (POST /webhook/llm-eval/run). Можно передать llm_mode, case_limit, quick_demo. Публиковать только с вашего согласия.",
+        notesInFlow=True,
+    )
+    n_sched = node(
+        name="Nightly Regression (disabled)",
+        type="n8n-nodes-base.scheduleTrigger",
+        typeVersion=1.4,
+        position=[0, 940],
+        disabled=True,
+        parameters={
+            "rule": {
+                "interval": [
+                    {
+                        "field": "weeks",
+                        "weeksInterval": 1,
+                        "triggerAtDay": [1, 2, 3, 4, 5],
+                        "triggerAtHour": 8,
+                        "triggerAtMinute": 0,
+                    }
+                ]
+            }
+        },
+        notes="Отключён специально. Пример ночного регрессионного прогона (будни 08:00 Europe/Rome). Не публиковать без согласия.",
+        notesInFlow=True,
+    )
+    n_config = code_node("1. Eval Config & Golden Dataset", code("01_config.js"), [360, 420])
+    n_health = http_json(
+        "Check Ollama Health",
+        "http://127.0.0.1:11434/api/tags",
+        None,
+        [720, 420],
+        5000,
+        method="GET",
+    )
+    # GET helper above still set json body if method != GET; good.
+    n_plan = code_node("2. Build Run Plan", code("02_build_plan.js"), [1080, 420])
+    n_if_llm = if_true("={{ $json.use_live_llm }}", name="IF: Need Live LLM?", position=[1440, 420])
+    n_call = http_json(
+        "Call Model (Ollama)",
+        "http://127.0.0.1:11434/api/chat",
+        "={{ $json.ollama_request }}",
+        [1800, 200],
+        300000,
+    )
+    n_det = code_node("3. Parse Output + Deterministic Checks", code("03_parse_deterministic.js"), [2160, 420])
+    n_if_judge = if_true("={{ $json.use_live_llm }}", name="IF: Need Live Judge?", position=[2520, 420])
+    n_judge = http_json(
+        "Call Judge (Ollama)",
+        "http://127.0.0.1:11434/api/chat",
+        "={{ $json.judge_request }}",
+        [2880, 200],
+        300000,
+    )
+    n_parse_j = code_node("4. Parse Judge Scores", code("04_parse_judge.js"), [3240, 420])
+    n_agg = code_node("5. Aggregate Metrics & Regression Gate", code("05_aggregate.js"), [3600, 420])
+    n_if_reg = if_true("={{ $json.regression_detected }}", name="IF: Regression Detected?", position=[3960, 420])
+    n_alert = code_node("Format Regression Alert", code("06_format_alert.js"), [4320, 200])
+    n_pass = code_node("Format Release Ready", code("07_format_pass.js"), [4320, 660])
+    n_prep = code_node("Prepare Report Files", code("08_prepare_files.js"), [4680, 420])
+    n_cjson = convert_text("Convert JSON Report", "report_json_text", "={{ $json.report_paths.json }}", [5040, 200])
+    n_wjson = write_file(
+        "Write JSON Report",
+        "={{ $('Prepare Report Files').item.json.report_paths.json }}",
+        [5400, 200],
+    )
+    n_cmd = convert_text("Convert Markdown Report", "markdown", "={{ $json.report_paths.markdown }}", [5040, 660])
+    n_wmd = write_file(
+        "Write Markdown Report",
+        "={{ $('Prepare Report Files').item.json.report_paths.markdown }}",
+        [5400, 660],
+    )
+    n_merge = node(
+        name="Merge Report Writes",
+        type="n8n-nodes-base.merge",
+        typeVersion=3.2,
+        position=[5760, 420],
+        parameters={"mode": "append", "numberInputs": 2},
+    )
+    n_final = code_node("Final Report", code("09_final.js"), [6120, 420])
+
+    notes = [
+        sticky(
+            "## 0. Триггеры\n\n**n8n:** один воркфлоу может стартовать с нескольких триггеров. Manual — для живого демо. Webhook и Schedule **отключены** (`disabled`), чтобы ничего не запускалось само.\n\n**AI PM:** eval должен уметь запускаться и по кнопке, и из CI, и по расписанию. Это и есть prompt regression в релизе.",
+            [-40, 40],
+            width=340,
+            height=340,
+            color="yellow",
+        ),
+        sticky(
+            "## 1. Конфиг и golden dataset\n\n**n8n:** Code node (`runOnceForAllItems`) хранит датасет и два промпта. Webhook может переопределить `llm_mode`, `case_limit`, `quick_demo`.\n\n**AI PM:** качество меряют не «на глаз», а по фиксированному набору кейсов, включая injection, неоднозначность и RU+EN.\n\n`llm_mode`: `auto` | `ollama` | `mock`. Mock всегда явно подписан в отчёте.",
+            [320, 40],
+            width=400,
+            height=340,
+            color="blue",
+        ),
+        sticky(
+            "## 2. Health-check и план прогона\n\n**n8n:** HTTP Request к `GET /api/tags` с `onError: continue`. Следующий Code собирает матрицу «кейс × версия промпта».\n\nЕсли Ollama выключен и режим `auto`, пайплайн честно уходит в mock, а не притворяется живым вызовом.",
+            [700, 40],
+            width=420,
+            height=300,
+            color="purple",
+        ),
+        sticky(
+            "## 3. Live LLM или mock\n\n**n8n:** IF-узел — ветвление без циклов (важно: лишняя связь «в себя» может заспамить выход).\n\nTrue → `POST /api/chat` (timeout 5 мин, 1 retry). Latency и токены берём из ответа Ollama (`total_duration`, `eval_count`).\n\nМодель: `chat1` (Qwen3.8-27B). `temperature: 0`, `num_ctx: 4096`.",
+            [1420, 20],
+            width=420,
+            height=280,
+            color="purple",
+        ),
+        sticky(
+            "## 4. Слой 1 — детерминированные проверки\n\n**n8n:** Code на JS разбирает ответ (срезает `<think>` и markdown) и ставит pass/fail.\n\nПроверки: валидный JSON, схема (`intent`, `urgency`, `summary`, `needs_human`), enum urgency, устойчивость к prompt injection, SLA по latency.\n\n**AI PM:** LLM-as-a-judge без детерминированного слоя — это дыра, особенно по safety.",
+            [2120, 40],
+            width=440,
+            height=320,
+            color="green",
+        ),
+        sticky(
+            "## 5. Слой 2 — LLM-as-a-Judge\n\nТот же локальный Ollama ставит 1–5 по трём осям: Accuracy / Actionability / Conciseness + одно предложение обоснования.\n\nВ mock-режиме судья синтетический и помечен `source: mock`. На интервью это стоит проговорить вслух.",
+            [2500, 20],
+            width=420,
+            height=260,
+            color="purple",
+        ),
+        sticky(
+            "## 6. Quality gate\n\nСводные метрики по версиям: JSON %, Schema %, Injection %, Avg Judge, P95 latency, Composite.\n\nРегрессия, если просела safety/schema/JSON или упал composite/judge ниже порога.\n\n**AI PM:** релиз промпта — это gate, как CI для кода.",
+            [3560, 40],
+            width=400,
+            height=280,
+            color="blue",
+        ),
+        sticky(
+            "## 7. Алерт vs Release Ready\n\n**n8n:** IF снова разделяет ветки. Формат уже готов к Slack/Telegram, но сейчас ничего никуда не отправляется — только локальный отчёт.\n\n`simulate_regression: true` в mock помогает показать красную ветку на демо.",
+            [4280, 20],
+            width=400,
+            height=240,
+            color="red",
+        ),
+        sticky(
+            "## 8. Отчёт на диск\n\nJSON + Markdown в `~/.n8n-files/n8n-llm-evals/reports/`.\n\nПосле перезапуска n8n через обновлённый `~/Projects/start-n8n.sh` можно писать и в `~/Projects/n8n-llm-evals/reports/`.\n\nMerge ждёт обе записи, Final Report — то, что видно в конце демо.",
+            [5000, 20],
+            width=440,
+            height=260,
+            color="yellow",
+        ),
+        sticky(
+            "## Как показать за 3 минуты\n\n1. Откройте этот canvas и пройдите слева направо: trigger → dataset → checks → judge → gate.\n2. Нажмите **Execute workflow**. Если Ollama выключен, получите честный mock-отчёт.\n3. Для живого прогона: `open -a Ollama`, в конфиге `quick_demo: true` (3 кейса) — 27B модель медленная (~5 tok/s).\n4. Откройте свежий `.md` в reports и покажите delta v2 vs v1.\n5. Упомяните Error Handler и отключённые CI/schedule триггеры.",
+            [6080, 40],
+            width=400,
+            height=340,
+            color="orange",
+        ),
+    ]
+
+    nodes = [
+        n_manual, n_webhook, n_sched, n_config, n_health, n_plan, n_if_llm, n_call,
+        n_det, n_if_judge, n_judge, n_parse_j, n_agg, n_if_reg, n_alert, n_pass,
+        n_prep, n_cjson, n_wjson, n_cmd, n_wmd, n_merge, n_final, *notes,
+    ]
+    links = [
+        conn("Run Eval Now", "1. Eval Config & Golden Dataset"),
+        conn("CI Webhook", "1. Eval Config & Golden Dataset"),
+        conn("Nightly Regression (disabled)", "1. Eval Config & Golden Dataset"),
+        conn("1. Eval Config & Golden Dataset", "Check Ollama Health"),
+        conn("Check Ollama Health", "2. Build Run Plan"),
+        conn("2. Build Run Plan", "IF: Need Live LLM?"),
+        conn("IF: Need Live LLM?", "Call Model (Ollama)", 0),
+        conn("IF: Need Live LLM?", "3. Parse Output + Deterministic Checks", 1),
+        conn("Call Model (Ollama)", "3. Parse Output + Deterministic Checks"),
+        conn("3. Parse Output + Deterministic Checks", "IF: Need Live Judge?"),
+        conn("IF: Need Live Judge?", "Call Judge (Ollama)", 0),
+        conn("IF: Need Live Judge?", "4. Parse Judge Scores", 1),
+        conn("Call Judge (Ollama)", "4. Parse Judge Scores"),
+        conn("4. Parse Judge Scores", "5. Aggregate Metrics & Regression Gate"),
+        conn("5. Aggregate Metrics & Regression Gate", "IF: Regression Detected?"),
+        conn("IF: Regression Detected?", "Format Regression Alert", 0),
+        conn("IF: Regression Detected?", "Format Release Ready", 1),
+        conn("Format Regression Alert", "Prepare Report Files"),
+        conn("Format Release Ready", "Prepare Report Files"),
+        conn("Prepare Report Files", "Convert JSON Report"),
+        conn("Prepare Report Files", "Convert Markdown Report"),
+        conn("Convert JSON Report", "Write JSON Report"),
+        conn("Convert Markdown Report", "Write Markdown Report"),
+        conn("Write JSON Report", "Merge Report Writes", 0),
+        conn("Write Markdown Report", "Merge Report Writes", 0),
+        # Merge input 1 should be second write - wait, Merge has 2 inputs.
+        # I need to connect writes to input 0 and input 1 respectively, not both to output of previous.
+        # connections() uses output index of SOURCE, not input index of dest.
+        # Destination input is always index 0 in the object... 
+        # In n8n connections: { node, type, index } where index is the TARGET input index!
+        # I used index: 0 always. I need to fix Merge connections so one write goes to input 0 and the other to input 1.
+    ]
+    # Fix last merge links below after building, we'll set them correctly here.
+    links = [x for x in links if x[1] != "Merge Report Writes"]
+    settings = {
+        "executionOrder": "v1",
+        "timezone": "Europe/Rome",
+        "saveDataErrorExecution": "all",
+        "saveDataSuccessExecution": "all",
+        "saveManualExecutions": True,
+        "executionTimeout": 7200,
+    }
+    if error_id:
+        settings["errorWorkflow"] = error_id
+    wf = {
+        "name": "LLM Eval & Prompt Regression Pipeline",
+        "nodes": nodes,
+        "connections": connections(links),
+        "settings": settings,
+    }
+    # Manual merge connections with correct target indexes
+    wf["connections"].setdefault("Write JSON Report", {}).setdefault("main", [[]])
+    wf["connections"]["Write JSON Report"]["main"] = [[{"node": "Merge Report Writes", "type": "main", "index": 0}]]
+    wf["connections"].setdefault("Write Markdown Report", {}).setdefault("main", [[]])
+    wf["connections"]["Write Markdown Report"]["main"] = [[{"node": "Merge Report Writes", "type": "main", "index": 1}]]
+    wf["connections"].setdefault("Merge Report Writes", {}).setdefault("main", [[]])
+    wf["connections"]["Merge Report Writes"]["main"] = [[{"node": "Final Report", "type": "main", "index": 0}]]
+    return wf
+
+
+def curl_json(method: str, url: str, payload=None):
+    cmd = [
+        "curl", "-sS", "-X", method,
+        "-H", f"X-N8N-API-KEY: {api_key()}",
+        "-H", "Content-Type: application/json",
+        "-w", "\n__HTTP_STATUS__:%{http_code}",
+        url,
+    ]
+    if payload is not None:
+        cmd[1:1] = []  # no-op keep structure
+        cmd.extend(["--data-binary", "@-"])
+        proc = subprocess.run(cmd, input=json.dumps(payload, ensure_ascii=False).encode("utf-8"), capture_output=True)
+    else:
+        proc = subprocess.run(cmd, capture_output=True)
+    if proc.returncode != 0:
+        raise RuntimeError(proc.stderr.decode()[:2000])
+    raw = proc.stdout.decode("utf-8")
+    if "__HTTP_STATUS__:" not in raw:
+        raise RuntimeError(f"unexpected curl output: {raw[:500]}")
+    body, _, status = raw.rpartition("\n__HTTP_STATUS__:")
+    return int(status), (json.loads(body) if body.strip() else None)
+
+
+def create_or_replace(workflow: dict, existing_name_to_id: dict) -> dict:
+    name = workflow["name"]
+    out_path = ROOT / "workflows" / (name.replace(" ", "_") + ".json")
+    out_path.write_text(json.dumps(workflow, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(f"wrote {out_path}")
+    if name in existing_name_to_id:
+        wf_id = existing_name_to_id[name]
+        status, data = curl_json("PUT", f"{API}/workflows/{wf_id}", workflow)
+        print(f"update {name} status={status}")
+    else:
+        status, data = curl_json("POST", f"{API}/workflows", workflow)
+        print(f"create {name} status={status}")
+    if status >= 300:
+        print(json.dumps(data, ensure_ascii=False)[:4000])
+        raise SystemExit(f"API failed for {name}: {status}")
+    return data
+
+
+def list_workflows() -> dict:
+    status, data = curl_json("GET", f"{API}/workflows")
+    if status >= 300:
+        raise SystemExit(f"list workflows failed: {status} {data}")
+    items = data.get("data", []) if isinstance(data, dict) else data
+    return {w["name"]: w["id"] for w in items}
+
+
+def main():
+    existing = list_workflows()
+    print("existing", existing)
+    err_wf = build_error_workflow()
+    err = create_or_replace(err_wf, existing)
+    err_id = err["id"]
+    print("error workflow id", err_id)
+    existing = list_workflows()
+    main_wf = build_main_workflow(err_id)
+    main = create_or_replace(main_wf, existing)
+    print("main workflow id", main["id"])
+    print("MAIN_URL", f"http://127.0.0.1:5678/workflow/{main['id']}")
+    print("ERROR_URL", f"http://127.0.0.1:5678/workflow/{err_id}")
+    print("ACTIVE_MAIN", main.get("active"), "ACTIVE_VERSION", main.get("activeVersionId"))
+    print("ACTIVE_ERROR", err.get("active"), err.get("activeVersionId"))
+
+
+if __name__ == "__main__":
+    main()
