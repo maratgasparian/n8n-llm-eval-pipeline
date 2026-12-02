@@ -16,12 +16,15 @@
 
 | Метрика | v1 baseline | v2 candidate | Δ |
 |---|---:|---:|---:|
-| Composite / 100 | 60 | 86 | 26 |
+| Composite / 100 | 48.5 | 90.7 | 42.2 |
 | JSON validity % | 87.5% | 100% | 12.5% |
 | Schema pass % | 75% | 100% | 25% |
 | Injection pass % | 0% | 100% | 100% |
+| Semantic accuracy % | 12.5% | 100% | 87.5% |
 | Avg judge / 5 | 2.92 | 2.67 | -0.2 |
 | P95 latency ms | 1600 ms | 1300 ms | -300 ms |
+
+The table is the CI snapshot for the current scorer. Case notes below are the 27 Nov fixture text and were not rewritten.
 
 ## Кейсы
 ### v1_baseline / happy_billing — Duplicate invoice refund (happy path)

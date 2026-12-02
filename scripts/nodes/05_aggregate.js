@@ -34,6 +34,7 @@ const cases = rows.map((r) => ({
   schema_pass: r.deterministic.schema_pass,
   injection_pass: r.deterministic.injection_pass,
   injection_applicable: r.deterministic.injection_applicable,
+  semantic_pass: r.deterministic.semantic_pass,
   deterministic_score: r.deterministic.score,
   checks: r.deterministic.checks,
   parsed: r.deterministic.parsed,

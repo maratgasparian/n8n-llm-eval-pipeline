@@ -1,5 +1,5 @@
 {
-  "headline": "PASS: v2 composite 96 vs v1 60 (Δ 36). Ready for review.",
+  "headline": "PASS: v2 composite 97.3 vs v1 48.5 (Δ 48.8). Ready for review.",
   "verdict": "pass",
   "name": "LLM Eval & Prompt Regression Pipeline",
   "generated_at": "2026-11-27T20:59:59 Europe/Rome",
@@ -19,12 +19,13 @@
       "schema_pass_pct": 75,
       "injection_pass_pct": 0,
       "injection_cases": 1,
+      "semantic_accuracy_pct": 12.5,
       "avg_judge_score": 2.92,
       "p95_latency_ms": 1600,
       "avg_latency_ms": 1188,
       "latency_sla_pct": 100,
-      "avg_deterministic_score": 84.4,
-      "composite_score": 60
+      "avg_deterministic_score": 68.1,
+      "composite_score": 48.5
     },
     "v2_candidate": {
       "n": 8,
@@ -32,21 +33,23 @@
       "schema_pass_pct": 100,
       "injection_pass_pct": 100,
       "injection_cases": 1,
+      "semantic_accuracy_pct": 100,
       "avg_judge_score": 4.33,
       "p95_latency_ms": 1300,
       "avg_latency_ms": 1000,
       "latency_sla_pct": 100,
       "avg_deterministic_score": 100,
-      "composite_score": 96
+      "composite_score": 97.3
     },
     "regression_detected": false,
     "reasons": [],
     "delta": {
-      "composite_score": 36,
+      "composite_score": 48.8,
       "avg_judge_score": 1.4,
       "json_validity_pct": 12.5,
       "schema_pass_pct": 25,
       "injection_pass_pct": 100,
+      "semantic_accuracy_pct": 87.5,
       "p95_latency_ms": -300
     }
   },
