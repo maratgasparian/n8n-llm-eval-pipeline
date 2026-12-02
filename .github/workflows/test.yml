@@ -1,0 +1,24 @@
+name: test
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  mock-eval:
+    name: Node mock eval
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # scripts/test_logic.js runs the unit checks and both mock suites
+      # (healthy pass and simulate_regression) and compares their aggregates
+      # to examples/. No n8n, no Ollama, no API key.
+      - name: Unit tests and both mock runs
+        run: node scripts/test_logic.js
