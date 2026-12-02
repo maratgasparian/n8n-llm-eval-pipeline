@@ -25,3 +25,12 @@ Thumbs.db
 *.tgz
 .vscode/
 .idea/
+
+
+# Local unsanitized reports (sanitized copies live in examples/)
+reports/*.json
+reports/*.md
+
+# Private local n8n output and pre-GitHub copies
+.n8n-files/
+.local-pre-github/

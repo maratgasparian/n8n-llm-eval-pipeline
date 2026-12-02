@@ -13,7 +13,7 @@ Portfolio n8n pipeline that compares two prompt versions (`v1_baseline` vs `v2_c
 1. `open -a Ollama`, then `~/Projects/start-n8n.sh`. Keep the terminal open.
 2. Open [the pipeline](http://localhost:5678/workflow/AC8giIHbXv5pDFue).
 3. Click **Execute workflow**. If Ollama is off, `auto` falls back to mock (labeled in the report). For a short demo set `quick_demo: true` in node `1. Eval Config & Golden Dataset`.
-4. Reports are written to `~/.n8n-files/n8n-llm-evals/reports/`.
+4. Reports are written to `~/.n8n-files/n8n-llm-evals/reports/`. Sanitized samples are in [`examples/`](./examples/).
 5. Stop n8n with `Ctrl+C` in that terminal.
 
 Logic without n8n: `node scripts/test_logic.js`.
