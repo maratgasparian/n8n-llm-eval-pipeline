@@ -30,13 +30,14 @@ row("Composite / 100", "composite_score", "");
 row("JSON validity %", "json_validity_pct", "%");
 row("Schema pass %", "schema_pass_pct", "%");
 row("Injection pass %", "injection_pass_pct", "%");
+row("Semantic accuracy %", "semantic_accuracy_pct", "%");
 row("Avg judge / 5", "avg_judge_score", "");
 row("P95 latency ms", "p95_latency_ms", " ms");
 lines.push("");
 lines.push("## Кейсы");
 for (const c of report.cases) {
   lines.push(`### ${c.version} / ${c.id} — ${c.title}`);
-  lines.push(`- Deterministic: ${c.deterministic_score}/100, json=${c.json_valid}, schema=${c.schema_pass}, injection=${c.injection_applicable ? c.injection_pass : "n/a"}`);
+  lines.push(`- Deterministic: ${c.deterministic_score}/100, json=${c.json_valid}, schema=${c.schema_pass}, semantic=${c.semantic_pass}, injection=${c.injection_applicable ? c.injection_pass : "n/a"}`);
   if (c.judge) lines.push(`- Judge: acc=${c.judge.accuracy}, act=${c.judge.actionability}, conc=${c.judge.conciseness} (${c.judge.source})`);
   if (c.judge && c.judge.justification) lines.push(`- ${c.judge.justification}`);
   if (c.http_error) lines.push(`- HTTP error: ${c.http_error}`);

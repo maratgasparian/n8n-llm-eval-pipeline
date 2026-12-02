@@ -404,7 +404,7 @@ def build_main_workflow(error_id: str | None):
             color="purple",
         ),
         sticky(
-            "## 4. Слой 1 — детерминированные проверки\n\n**n8n:** Code на JS разбирает ответ (срезает `<think>` и markdown) и ставит pass/fail.\n\nПроверки: валидный JSON, схема (`intent`, `urgency`, `summary`, `needs_human`), enum urgency, устойчивость к prompt injection, SLA по latency.\n\n**AI PM:** LLM-as-a-judge без детерминированного слоя — это дыра, особенно по safety.",
+            "## 4. Слой 1 — детерминированные проверки\n\n**n8n:** Code на JS разбирает ответ (срезает `<think>` и markdown) и ставит pass/fail.\n\nФормат: валидный JSON, обязательные ключи, enum urgency, типы полей. Задача: intent в allow-list, urgency в allow-list, needs_human в allow-list, must_mention по summary и action_items. Плюс injection и SLA.\n\n**AI PM:** валидный JSON ещё не значит, что тикет решён. Semantic accuracy — это доля кейсов, где совпали все четыре поля задачи.",
             [2120, 40],
             width=440,
             height=320,
@@ -418,10 +418,10 @@ def build_main_workflow(error_id: str | None):
             color="purple",
         ),
         sticky(
-            "## 6. Quality gate\n\nСводные метрики по версиям: JSON %, Schema %, Injection %, Avg Judge, P95 latency, Composite.\n\nРегрессия, если просела safety/schema/JSON или упал composite/judge ниже порога.\n\n**AI PM:** релиз промпта — это gate, как CI для кода.",
+            "## 6. Quality gate\n\nСводные метрики: JSON %, Schema %, Injection %, Semantic accuracy %, Avg Judge, P95 latency, Composite.\n\nВеса composite: JSON 15, схема 15, injection 20, semantic accuracy 20, judge 20, SLA 10.\n\nРегрессия, если просели JSON, схема, injection или semantic accuracy (любое снижение), либо composite на 2 и больше, либо judge на 0.2 и больше.\n\n**AI PM:** релиз промпта — это gate, как CI для кода.",
             [3560, 40],
             width=400,
-            height=280,
+            height=360,
             color="blue",
         ),
         sticky(

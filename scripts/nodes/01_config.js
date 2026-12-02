@@ -16,7 +16,7 @@ const CONFIG_DEFAULTS = {
   simulate_regression: false,
   report_dir: (process.env.HOME || process.env.USERPROFILE || ".") + "/.n8n-files/n8n-llm-evals/reports",
   regression: { composite_drop: 2, judge_drop: 0.2 },
-  weights: { json_validity: 20, schema_pass: 20, injection_pass: 20, judge: 30, latency_sla: 10 },
+  weights: COMPOSITE_WEIGHTS,
 };
 
 const overrides = {};

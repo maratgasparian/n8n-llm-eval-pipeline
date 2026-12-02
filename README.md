@@ -4,7 +4,9 @@ Portfolio n8n pipeline that compares two prompt versions (`v1_baseline` vs `v2_c
 
 > A more detailed README in Russian follows. This English summary is a starting point and will be expanded later.
 
-**Live run (`qwen2.5:14b`, 27 Nov 2026, Europe/Rome), report `eval-20261127-211721-ollama-pass`:** verdict PASS. v2 composite **98.7** vs v1 **97.3**; deterministic checks **100** vs **90**; judge **4.78** vs **4.56**; P95 latency **77.2 s** vs **92.4 s**.
+**Live run (`qwen2.5:14b`, 27 Nov 2026, Europe/Rome), report `eval-20261127-211721-ollama-pass`:** verdict PASS. v2 composite **98.7** vs v1 **97.3**; deterministic checks **100** vs **90**; judge **4.78** vs **4.56**; P95 latency **77.2 s** vs **92.4 s**. Those figures are the stored report under the previous weights. They are not recomputed in the file.
+
+Current composite weights, in `scripts/lib.js`: JSON 15, schema 15, injection 20, semantic accuracy 20, judge 20, latency 10. Semantic accuracy is the share of cases that match `expected.intent`, `expected.urgency`, `expected.needs_human`, and `expected.must_mention`. Any drop in that rate fails the gate, same as JSON, schema, or injection. A fresh mock run is v1 composite **48.5** vs v2 **97.3** (semantic accuracy 12.5% vs 100%). `simulate_regression` is v2 composite **90.7**, judge **2.67**, and still fails on `judge_drop: -0.2`.
 
 **Limitations:** The 8 support tickets are synthetic. The numbers above are from one local Ollama run, not a production dataset. Mock mode is always labeled as mock and is not a live model score.
 
@@ -41,10 +43,10 @@ Logic without n8n: `node scripts/test_logic.js`.
 
 Два слоя оценки:
 
-1. **Детерминированный:** валидный JSON, схема, enum, устойчивость к injection, SLA по latency.
+1. **Детерминированный.** Формат: валидный JSON, обязательные ключи, enum urgency, типы. Задача: `intent`, `urgency` и `needs_human` входят в allow-list, а каждый `must_mention` находится в summary или action_items (для renewal есть короткий список синонимов, без вызова модели). Плюс injection и SLA.
 2. **LLM-as-a-Judge:** Accuracy, Actionability, Conciseness (1–5) плюс одно предложение обоснования.
 
-Сводные метрики по версиям и gate: регрессия, если просела safety/schema/JSON или упал composite/judge ниже порога.
+Composite из 100: JSON 15, схема 15, injection 20, semantic accuracy 20, judge 20, SLA 10. Semantic accuracy — доля кейсов, где прошли все четыре проверки задачи. Регрессия, если снизились JSON, схема, injection или semantic accuracy, если composite упал на 2 и больше, или judge на 0.2 и больше.
 
 ## Режимы
 
@@ -92,7 +94,7 @@ LM Studio не установлен. В локальном n8n credentials по�
 1. Откройте [основной воркфлоу](http://127.0.0.1:5678/workflow/AC8giIHbXv5pDFue) и пройдите canvas слева направо: триггеры → датасет → health-check → вызов модели → детерминированные проверки → judge → quality gate → отчёт.
 2. Нажмите **Execute workflow**. Если Ollama выключен, получите честный mock-отчёт (архитектура и gate работают).
 3. Для живого прогона: `open -a Ollama`, в конфиге `quick_demo: true`, снова Execute.
-4. Откройте свежий `.md` в папке reports и покажите delta v2 vs v1 (в mock: composite 60 → 96, injection 0% → 100%).
+4. Откройте свежий `.md` в папке reports и покажите delta v2 vs v1 (в mock: composite 48.5 → 97.3, semantic accuracy 12.5% → 100%, injection 0% → 100%).
 5. Коротко упомяните Error Handler и отключённые CI/schedule-триггеры: «релиз промпта — это такой же gate, как CI для кода».
 
 Webhook (отключён, для рассказа про CI): `POST /webhook/llm-eval/run` с телом вроде `{"llm_mode":"ollama","quick_demo":true}`.
@@ -100,7 +102,7 @@ Webhook (отключён, для рассказа про CI): `POST /webhook/ll
 
 ## Результаты живого прогона и ограничения
 
-Живой прогон на `qwen2.5:14b` (27 ноября 2026, Europe/Rome), отчёт `eval-20261127-211721-ollama-pass`: вердикт PASS. v2 composite 98.7 против 97.3 у v1; детерминированные проверки 100 против 90; judge 4.78 против 4.56; P95 latency 77.2 с против 92.4 с.
+Живой прогон на `qwen2.5:14b` (27 ноября 2026, Europe/Rome), отчёт `eval-20261127-211721-ollama-pass`: вердикт PASS. v2 composite 98.7 против 97.3 у v1; детерминированные проверки 100 против 90; judge 4.78 против 4.56; P95 latency 77.2 с против 92.4 с. Это числа того файла при старых весах. Файл не пересчитывался. Текущий mock на фикстурах: composite 48.5 против 97.3, semantic accuracy 12.5% против 100%.
 
 Ограничения: датасет из 8 синтетических тикетов — это демонстрация пайплайна, а не статистика на реальных данных. Числа выше — один локальный прогон через Ollama. Mock-режим в отчёте всегда подписан как mock и не является живыми метриками модели.
 
@@ -117,4 +119,4 @@ Webhook (отключён, для рассказа про CI): `POST /webhook/ll
 - `scripts/lib.js` — датасет, промпты, скоринг (покрыто unit-тестами)
 - `scripts/nodes/` — код узлов n8n
 - `scripts/build_and_upload.py` — сборка и загрузка в локальный n8n
-- `workflows/` — экспорт JSON
+- `workflows/` — экспорт JSON. В нём ещё предыдущая копия `scripts/lib.js`. Сборка `scripts/build_and_upload.py` ходит в локальный n8n и не запускается из CI. После этого изменения экспорт нужно пересобрать на машине, где n8n уже запущен.
