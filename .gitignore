@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+
+# Node
+node_modules/
+
+# Secrets and local env
+.env
+.env.*
+!.env.example
+.n8n-local-api-key
+
+# Logs and OS junk
+*.log
+.DS_Store
+._*
+Thumbs.db
+
+# Local archives / editor
+*.tgz
+.vscode/
+.idea/
