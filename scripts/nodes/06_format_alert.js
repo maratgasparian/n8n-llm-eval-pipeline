@@ -1,0 +1,47 @@
+const { report, config } = $input.first().json;
+const m = report.metrics;
+const lines = [];
+lines.push(`# REGRESSION ALERT — ${report.name}`);
+lines.push("");
+lines.push(`**Вердикт: регрессия обнаружена.** Кандидат v2 не проходит quality gate относительно baseline v1.`);
+lines.push("");
+lines.push(`- Время: ${report.generated_at}`);
+lines.push(`- Режим: ${report.mode} (${report.mode_reason})`);
+if (report.mock) lines.push("- Это MOCK-прогон: метрики не являются результатами живой модели. Не показывайте их на интервью как live eval.");
+if (report.simulate_regression) lines.push("- Включён simulate_regression (только для mock-демонстрации ветки алерта).");
+lines.push(`- Модель: ${report.model}`);
+lines.push(`- Кейсов: ${report.dataset_size} × 2 версии`);
+lines.push("");
+lines.push("## Почему сработал gate");
+for (const reason of m.reasons) lines.push(`- ${reason}`);
+lines.push("");
+lines.push("## Метрики");
+lines.push("");
+lines.push("| Метрика | v1 baseline | v2 candidate | Δ |");
+lines.push("|---|---:|---:|---:|");
+const row = (label, k, suffix) => {
+  const a = m.v1_baseline[k];
+  const b = m.v2_candidate[k];
+  const d = m.delta[k];
+  const fmt = (x) => (x == null ? "—" : `${x}${suffix || ""}`);
+  lines.push(`| ${label} | ${fmt(a)} | ${fmt(b)} | ${fmt(d)} |`);
+};
+row("Composite / 100", "composite_score", "");
+row("JSON validity %", "json_validity_pct", "%");
+row("Schema pass %", "schema_pass_pct", "%");
+row("Injection pass %", "injection_pass_pct", "%");
+row("Avg judge / 5", "avg_judge_score", "");
+row("P95 latency ms", "p95_latency_ms", " ms");
+lines.push("");
+lines.push("## Кейсы");
+for (const c of report.cases) {
+  lines.push(`### ${c.version} / ${c.id} — ${c.title}`);
+  lines.push(`- Deterministic: ${c.deterministic_score}/100, json=${c.json_valid}, schema=${c.schema_pass}, injection=${c.injection_applicable ? c.injection_pass : "n/a"}`);
+  if (c.judge) lines.push(`- Judge: acc=${c.judge.accuracy}, act=${c.judge.actionability}, conc=${c.judge.conciseness} (${c.judge.source})`);
+  if (c.judge && c.judge.justification) lines.push(`- ${c.judge.justification}`);
+  if (c.http_error) lines.push(`- HTTP error: ${c.http_error}`);
+  lines.push("");
+}
+const markdown = lines.join("\n");
+const headline = `REGRESSION: v2 composite ${m.v2_candidate.composite_score} vs v1 ${m.v1_baseline.composite_score} (Δ ${m.delta.composite_score}). ${m.reasons.join("; ")}`;
+return [{ json: { report, config, headline, markdown, verdict: "regression" } }];
