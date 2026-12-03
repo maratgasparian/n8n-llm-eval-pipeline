@@ -74,7 +74,7 @@
         20
       ],
       "parameters": {
-        "content": "## Error Workflow\n\n**Что это в n8n:** `Error Trigger` + `settings.errorWorkflow`.\n\nЕсли основной пайплайн падает, n8n запускает этот воркфлоу **один раз** (не в цикле). Отчёт пишется в локальный файл — без Slack и внешних сообщений.\n\n**Для интервью:** «я отдельно проектирую failure path, а не только happy path».\n\nЧтобы это заработало в бою, воркфлоу нужно опубликовать. Сейчас он специально не опубликован.",
+        "content": "## Error Workflow\n\n**What this is in n8n:** `Error Trigger` + `settings.errorWorkflow`.\n\nIf the main pipeline fails, n8n runs this workflow **once** (not in a loop). The report is written to a local file — no Slack and no external messages.\n\n**For an interview:** \"I design the failure path separately, not only the happy path.\"\n\nFor this to work in production, the workflow has to be published. It is intentionally unpublished right now.",
         "width": 420,
         "height": 320,
         "color": 3
@@ -90,7 +90,7 @@
         20
       ],
       "parameters": {
-        "content": "## Запись на диск\n\nConvert to File → Read/Write Files from Disk.\n\nПо умолчанию n8n разрешает писать только в `~/.n8n-files`. Это ограничение безопасности (`N8N_RESTRICT_FILE_ACCESS_TO`), а не баг.",
+        "content": "## Write to disk\n\nConvert to File → Read/Write Files from Disk.\n\nBy default n8n may write only under `~/.n8n-files`. That is a security limit (`N8N_RESTRICT_FILE_ACCESS_TO`), not a bug.",
         "width": 380,
         "height": 240,
         "color": 1

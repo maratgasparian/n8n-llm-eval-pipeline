@@ -234,14 +234,14 @@ def build_error_workflow():
     )
     notes = [
         sticky(
-            "## Error Workflow\n\n**Что это в n8n:** `Error Trigger` + `settings.errorWorkflow`.\n\nЕсли основной пайплайн падает, n8n запускает этот воркфлоу **один раз** (не в цикле). Отчёт пишется в локальный файл — без Slack и внешних сообщений.\n\n**Для интервью:** «я отдельно проектирую failure path, а не только happy path».\n\nЧтобы это заработало в бою, воркфлоу нужно опубликовать. Сейчас он специально не опубликован.",
+            "## Error Workflow\n\n**What this is in n8n:** `Error Trigger` + `settings.errorWorkflow`.\n\nIf the main pipeline fails, n8n runs this workflow **once** (not in a loop). The report is written to a local file — no Slack and no external messages.\n\n**For an interview:** \"I design the failure path separately, not only the happy path.\"\n\nFor this to work in production, the workflow has to be published. It is intentionally unpublished right now.",
             [-40, 20],
             width=420,
             height=320,
             color="red",
         ),
         sticky(
-            "## Запись на диск\n\nConvert to File → Read/Write Files from Disk.\n\nПо умолчанию n8n разрешает писать только в `~/.n8n-files`. Это ограничение безопасности (`N8N_RESTRICT_FILE_ACCESS_TO`), а не баг.",
+            "## Write to disk\n\nConvert to File → Read/Write Files from Disk.\n\nBy default n8n may write only under `~/.n8n-files`. That is a security limit (`N8N_RESTRICT_FILE_ACCESS_TO`), not a bug.",
             [600, 20],
             width=380,
             height=240,
@@ -276,7 +276,7 @@ def build_main_workflow(error_id: str | None):
         typeVersion=1,
         position=[0, 420],
         parameters={},
-        notes="Основной триггер для демо на интервью: кнопка Test workflow / Execute.",
+        notes="Primary trigger for an interview demo: the Test workflow / Execute button.",
         notesInFlow=True,
     )
     n_webhook = node(
@@ -294,7 +294,7 @@ def build_main_workflow(error_id: str | None):
             "responseData": "firstEntryJson",
             "options": {},
         },
-        notes="Отключён. Для интервью: так eval встраивают в CI (POST /webhook/llm-eval/run). Можно передать llm_mode, case_limit, quick_demo. Публиковать только с вашего согласия.",
+        notes="Disabled. For an interview: this is how eval is wired into CI (POST /webhook/llm-eval/run). You can pass llm_mode, case_limit, and quick_demo. Publish only if you choose to.",
         notesInFlow=True,
     )
     n_sched = node(
@@ -316,7 +316,7 @@ def build_main_workflow(error_id: str | None):
                 ]
             }
         },
-        notes="Отключён специально. Пример ночного регрессионного прогона (будни 08:00 Europe/Rome). Не публиковать без согласия.",
+        notes="Disabled on purpose. Example of a nightly regression run (weekdays 08:00 Europe/Rome). Do not publish unless you choose to.",
         notesInFlow=True,
     )
     n_config = code_node("1. Eval Config & Golden Dataset", code("01_config.js"), [360, 420])
@@ -376,70 +376,70 @@ def build_main_workflow(error_id: str | None):
 
     notes = [
         sticky(
-            "## 0. Триггеры\n\n**n8n:** один воркфлоу может стартовать с нескольких триггеров. Manual — для живого демо. Webhook и Schedule **отключены** (`disabled`), чтобы ничего не запускалось само.\n\n**AI PM:** eval должен уметь запускаться и по кнопке, и из CI, и по расписанию. Это и есть prompt regression в релизе.",
+            "## 0. Triggers\n\n**n8n:** one workflow can start from several triggers. Manual is for a live demo. Webhook and Schedule are **disabled**, so nothing starts on its own.\n\n**AI PM:** an eval should be runnable from a button, from CI, and on a schedule. That is prompt regression in a release.",
             [-40, 40],
             width=340,
             height=340,
             color="yellow",
         ),
         sticky(
-            "## 1. Конфиг и golden dataset\n\n**n8n:** Code node (`runOnceForAllItems`) хранит датасет и два промпта. Webhook может переопределить `llm_mode`, `case_limit`, `quick_demo`.\n\n**AI PM:** качество меряют не «на глаз», а по фиксированному набору кейсов, включая injection, неоднозначность и RU+EN.\n\n`llm_mode`: `auto` | `ollama` | `mock`. Mock всегда явно подписан в отчёте.",
+            "## 1. Config and golden dataset\n\n**n8n:** a Code node (`runOnceForAllItems`) holds the dataset and two prompts. A webhook can override `llm_mode`, `case_limit`, and `quick_demo`.\n\n**AI PM:** quality is measured on a fixed set of cases, including injection, ambiguity, and RU+EN, not by eye.\n\n`llm_mode`: `auto` | `ollama` | `mock`. Mock is always explicitly labeled in the report.",
             [320, 40],
             width=400,
             height=340,
             color="blue",
         ),
         sticky(
-            "## 2. Health-check и план прогона\n\n**n8n:** HTTP Request к `GET /api/tags` с `onError: continue`. Следующий Code собирает матрицу «кейс × версия промпта».\n\nЕсли Ollama выключен и режим `auto`, пайплайн честно уходит в mock, а не притворяется живым вызовом.",
+            "## 2. Health check and run plan\n\n**n8n:** HTTP Request to `GET /api/tags` with `onError: continue`. The next Code node builds the case × prompt-version matrix.\n\nIf Ollama is off and the mode is `auto`, the pipeline falls back to mock honestly instead of pretending it made a live call.",
             [700, 40],
             width=420,
             height=300,
             color="purple",
         ),
         sticky(
-            "## 3. Live LLM или mock\n\n**n8n:** IF-узел — ветвление без циклов (важно: лишняя связь «в себя» может заспамить выход).\n\nTrue → `POST /api/chat` (timeout 5 мин, 1 retry). Latency и токены берём из ответа Ollama (`total_duration`, `eval_count`).\n\nМодель: `chat1` (Qwen3.8-27B). `temperature: 0`, `num_ctx: 4096`.",
+            "## 3. Live LLM or mock\n\n**n8n:** an IF node branches without loops (an extra connection back to itself can spam the output).\n\nTrue → `POST /api/chat` (5 minute timeout, 1 retry). Latency and tokens come from the Ollama response (`total_duration`, `eval_count`).\n\nModel: `chat1` (Qwen3.8-27B). `temperature: 0`, `num_ctx: 4096`.",
             [1420, 20],
             width=420,
             height=280,
             color="purple",
         ),
         sticky(
-            "## 4. Слой 1 — детерминированные проверки\n\n**n8n:** Code на JS разбирает ответ (срезает `<think>` и markdown) и ставит pass/fail.\n\nФормат: валидный JSON, обязательные ключи, enum urgency, типы полей. Задача: intent в allow-list, urgency в allow-list, needs_human в allow-list, must_mention по summary и action_items. Плюс injection и SLA.\n\n**AI PM:** валидный JSON ещё не значит, что тикет решён. Semantic accuracy — это доля кейсов, где совпали все четыре поля задачи.",
+            "## 4. Layer 1 — deterministic checks\n\n**n8n:** a JS Code node parses the reply (strips `<think>` and markdown) and sets pass/fail.\n\nFormat: valid JSON, required keys, urgency enum, field types. Task: intent in the allow-list, urgency in the allow-list, needs_human in the allow-list, must_mention in the summary and action items. Plus injection and SLA.\n\n**AI PM:** valid JSON does not mean the ticket was solved. Semantic accuracy is the share of cases where all four task fields matched.",
             [2120, 40],
             width=440,
             height=320,
             color="green",
         ),
         sticky(
-            "## 5. Слой 2 — LLM-as-a-Judge\n\nТот же локальный Ollama ставит 1–5 по трём осям: Accuracy / Actionability / Conciseness + одно предложение обоснования.\n\nВ mock-режиме судья синтетический и помечен `source: mock`. На интервью это стоит проговорить вслух.",
+            "## 5. Layer 2 — LLM-as-a-Judge\n\nThe same local Ollama scores 1–5 on three axes: Accuracy / Actionability / Conciseness, plus one sentence of justification.\n\nIn mock mode the judge is synthetic and labeled `source: mock`. Say that out loud in an interview.",
             [2500, 20],
             width=420,
             height=260,
             color="purple",
         ),
         sticky(
-            "## 6. Quality gate\n\nСводные метрики: JSON %, Schema %, Injection %, Semantic accuracy %, Avg Judge, P95 latency, Composite.\n\nВеса composite: JSON 15, схема 15, injection 20, semantic accuracy 20, judge 20, SLA 10.\n\nРегрессия, если просели JSON, схема, injection или semantic accuracy (любое снижение), либо composite на 2 и больше, либо judge на 0.2 и больше.\n\n**AI PM:** релиз промпта — это gate, как CI для кода.",
+            "## 6. Quality gate\n\nRoll-up metrics: JSON %, Schema %, Injection %, Semantic accuracy %, Avg Judge, P95 latency, Composite.\n\nComposite weights: JSON 15, schema 15, injection 20, semantic accuracy 20, judge 20, SLA 10.\n\nRegression if JSON, schema, injection, or semantic accuracy drops at all, or composite drops by 2 or more, or judge drops by 0.2 or more.\n\n**AI PM:** a prompt release is a gate, the same way CI is a gate for code.",
             [3560, 40],
             width=400,
             height=360,
             color="blue",
         ),
         sticky(
-            "## 7. Алерт vs Release Ready\n\n**n8n:** IF снова разделяет ветки. Формат уже готов к Slack/Telegram, но сейчас ничего никуда не отправляется — только локальный отчёт.\n\n`simulate_regression: true` в mock помогает показать красную ветку на демо.",
+            "## 7. Alert vs Release Ready\n\n**n8n:** an IF node splits the branches again. The format is ready for Slack or Telegram, but nothing is sent anywhere right now — only a local report.\n\n`simulate_regression: true` in mock is there to show the red branch in a demo.",
             [4280, 20],
             width=400,
             height=240,
             color="red",
         ),
         sticky(
-            "## 8. Отчёт на диск\n\nJSON + Markdown в `~/.n8n-files/n8n-llm-evals/reports/`.\n\nПосле перезапуска n8n через обновлённый `~/Projects/start-n8n.sh` можно писать и в `~/Projects/n8n-llm-evals/reports/`.\n\nMerge ждёт обе записи, Final Report — то, что видно в конце демо.",
+            "## 8. Report on disk\n\nJSON + Markdown in `~/.n8n-files/n8n-llm-evals/reports/`.\n\nAfter restarting n8n with the updated `~/Projects/start-n8n.sh`, you can also write to `~/Projects/n8n-llm-evals/reports/`.\n\nMerge waits for both writes. Final Report is what you show at the end of the demo.",
             [5000, 20],
             width=440,
             height=260,
             color="yellow",
         ),
         sticky(
-            "## Как показать за 3 минуты\n\n1. Откройте этот canvas и пройдите слева направо: trigger → dataset → checks → judge → gate.\n2. Нажмите **Execute workflow**. Если Ollama выключен, получите честный mock-отчёт.\n3. Для живого прогона: `open -a Ollama`, в конфиге `quick_demo: true` (3 кейса) — 27B модель медленная (~5 tok/s).\n4. Откройте свежий `.md` в reports и покажите delta v2 vs v1.\n5. Упомяните Error Handler и отключённые CI/schedule триггеры.",
+            "## How to show it in 3 minutes\n\n1. Open this canvas and walk left to right: trigger → dataset → checks → judge → gate.\n2. Click **Execute workflow**. If Ollama is off, you get an honest mock report.\n3. For a live run: `open -a Ollama`, and set `quick_demo: true` in the config (3 cases) — the 27B model is slow (~5 tok/s).\n4. Open the fresh `.md` in reports and show the v2 vs v1 delta.\n5. Mention the Error Handler and the disabled CI and schedule triggers.",
             [6080, 40],
             width=400,
             height=340,

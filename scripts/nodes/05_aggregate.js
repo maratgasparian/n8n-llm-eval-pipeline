@@ -1,5 +1,5 @@
 const rows = $input.all().map((i) => i.json);
-if (!rows.length) throw new Error("Нет результатов для агрегации");
+if (!rows.length) throw new Error("No results to aggregate");
 const config = rows[0].config;
 const byVersion = (id) => rows.filter((r) => r.version === id);
 const v1 = versionMetrics(byVersion("v1_baseline"), config.weights);
