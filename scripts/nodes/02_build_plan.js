@@ -8,7 +8,7 @@ function readJson(name) {
 
 const planned = readJson("1. Eval Config & Golden Dataset");
 if (!planned.config) {
-  throw new Error("Не найден конфиг из узла «1. Eval Config & Golden Dataset». Похоже, предыдущий HTTP-узел затёр входные данные.");
+  throw new Error("Config from node \"1. Eval Config & Golden Dataset\" was not found. The previous HTTP node likely overwrote the input.");
 }
 const config = planned.config;
 
@@ -51,10 +51,10 @@ if (mode === "auto") {
 }
 
 if (mode === "ollama" && !ollamaUp) {
-  throw new Error("Ollama не отвечает на http://127.0.0.1:11434. Откройте приложение Ollama (open -a Ollama) и повторите запуск. Пока сервер выключен, можно поставить llm_mode=mock в конфиге — отчёт будет явно помечен как mock.");
+  throw new Error("Ollama is not responding at http://127.0.0.1:11434. Open the Ollama app (open -a Ollama) and run again. While the server is off, set llm_mode=mock in the config — the report will be explicitly labeled as mock.");
 }
 if (mode === "ollama" && ollamaUp && models.length && !modelFound) {
-  throw new Error("Модель \"" + config.model + "\" не найдена в Ollama. Доступны: " + models.join(", ") + ". Поменяйте config.model или создайте alias.");
+  throw new Error("Model \"" + config.model + "\" was not found in Ollama. Available: " + models.join(", ") + ". Change config.model or create an alias.");
 }
 
 const use_live_llm = mode === "ollama";

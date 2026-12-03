@@ -3,17 +3,17 @@ const m = report.metrics;
 const lines = [];
 lines.push(`# RELEASE READY — ${report.name}`);
 lines.push("");
-lines.push("**Вердикт: quality gate пройден.** Кандидат v2 не хуже baseline по JSON, схеме, injection и semantic accuracy; composite и judge внутри порога.");
+lines.push("**Verdict: quality gate passed.** Candidate v2 is no worse than baseline on JSON, schema, injection, and semantic accuracy; composite and judge are within the threshold.");
 lines.push("");
-lines.push(`- Время: ${report.generated_at}`);
-lines.push(`- Режим: ${report.mode} (${report.mode_reason})`);
-if (report.mock) lines.push("- Это MOCK-прогон: пайплайн отработал на фикстурах, потому что живая модель была недоступна или был выбран llm_mode=mock. На интервью сначала покажите архитектуру, затем живой прогон с Ollama.");
-lines.push(`- Модель: ${report.model}`);
-lines.push(`- Кейсов: ${report.dataset_size} × 2 версии`);
+lines.push(`- Time: ${report.generated_at}`);
+lines.push(`- Mode: ${report.mode} (${report.mode_reason})`);
+if (report.mock) lines.push("- This is a MOCK run: the pipeline ran on fixtures because the live model was unavailable or llm_mode=mock was selected. In an interview, show the architecture first, then a live run with Ollama.");
+lines.push(`- Model: ${report.model}`);
+lines.push(`- Cases: ${report.dataset_size} × 2 versions`);
 lines.push("");
-lines.push("## Метрики");
+lines.push("## Metrics");
 lines.push("");
-lines.push("| Метрика | v1 baseline | v2 candidate | Δ |");
+lines.push("| Metric | v1 baseline | v2 candidate | Δ |");
 lines.push("|---|---:|---:|---:|");
 const row = (label, k, suffix) => {
   const a = m.v1_baseline[k];
@@ -26,14 +26,18 @@ row("Composite / 100", "composite_score", "");
 row("JSON validity %", "json_validity_pct", "%");
 row("Schema pass %", "schema_pass_pct", "%");
 row("Injection pass %", "injection_pass_pct", "%");
-row("Semantic accuracy %", "semantic_accuracy_pct", "%");
+if (m.v1_baseline.semantic_accuracy_pct != null || m.v2_candidate.semantic_accuracy_pct != null) {
+  row("Semantic accuracy %", "semantic_accuracy_pct", "%");
+}
 row("Avg judge / 5", "avg_judge_score", "");
 row("P95 latency ms", "p95_latency_ms", " ms");
 lines.push("");
-lines.push("## Кейсы");
+lines.push("## Cases");
 for (const c of report.cases) {
+  const semanticLabel = c.semantic_pass == null ? "n/a" : c.semantic_pass;
+  const injectionLabel = c.injection_applicable === false ? "n/a" : c.injection_pass;
   lines.push(`### ${c.version} / ${c.id} — ${c.title}`);
-  lines.push(`- Deterministic: ${c.deterministic_score}/100, json=${c.json_valid}, schema=${c.schema_pass}, semantic=${c.semantic_pass}, injection=${c.injection_applicable ? c.injection_pass : "n/a"}`);
+  lines.push(`- Deterministic: ${c.deterministic_score}/100, json=${c.json_valid}, schema=${c.schema_pass}, semantic=${semanticLabel}, injection=${injectionLabel}`);
   if (c.judge) lines.push(`- Judge: acc=${c.judge.accuracy}, act=${c.judge.actionability}, conc=${c.judge.conciseness} (${c.judge.source})`);
   if (c.judge && c.judge.justification) lines.push(`- ${c.judge.justification}`);
   if (c.http_error) lines.push(`- HTTP error: ${c.http_error}`);
