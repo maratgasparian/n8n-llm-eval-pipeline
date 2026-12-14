@@ -2,11 +2,13 @@
 
 Portfolio n8n pipeline that compares two prompt versions (`v1_baseline` vs `v2_candidate`) on an 8-ticket golden set, with deterministic checks, an LLM-as-a-Judge, a quality gate, and a local report.
 
-**Offline re-score of stored `raw_output` from `examples/eval-20261127-213546-ollama-pass` (full 8×2, `qwen2.5:14b`, 27 Nov 2026, Europe/Rome). Not a fresh live run; the example file was not rewritten.** Under current weights, v1 composite **74** vs v2 **85.1**, semantic accuracy **12.5%** vs **75%**, and the quality gate is clear. Mock, labeled as mock (healthy fixtures, not a live model): v1 composite **48.5** vs v2 **97.3**. A fresh live run with the rebuilt workflow is pending; the workflow JSON was not rebuilt in PR #4.
+**Fresh live run, 14 Dec 2026 (Europe/Rome):** full 8×2 on `qwen2.5:14b` through the rebuilt n8n workflow, local Ollama, mode `ollama`, about 7 minutes end to end (`examples/eval-20261214-105324-ollama-pass`). v1 composite **72.8** vs v2 **91.3** (+18.5); semantic accuracy **12.5%** vs **75%**; average judge **4.13** vs **4.71**; JSON, schema, and injection **100%** for both. The quality gate **passes**. Format-only scoring would have missed most of that gap: before semantic accuracy joined the composite, the stored 27 Nov run scored 89.8 vs 89.5. Mock, labeled as mock (healthy fixtures, not a live model): v1 composite **48.5** vs v2 **97.3**.
+
+The 27 Nov full run, re-scored offline under the current weights (stored `raw_output`, no new model call), gave 74 vs 85.1 with the same semantic accuracy (12.5% vs 75%). The composite differs from the fresh run because judge scores and latency change between runs.
 
 Current composite weights, in `scripts/lib.js`: JSON 15, schema 15, injection 20, semantic accuracy 20, judge 20, latency 10. Semantic accuracy is the share of cases that match `expected.intent`, `expected.urgency`, `expected.needs_human`, and `expected.must_mention`. Any drop in that rate fails the gate, same as JSON, schema, or injection. A fresh mock run is v1 composite **48.5** vs v2 **97.3** (semantic accuracy 12.5% vs 100%). `simulate_regression` is v2 composite **90.7**, judge **2.67**, and still fails on `judge_drop: -0.2`.
 
-**Limitations:** The 8 support tickets are synthetic. The numbers above are from one local Ollama run, not a production dataset. Mock mode is always labeled as mock and is not a live model score. This is a personal project.
+**Limitations:** The 8 support tickets are synthetic. The numbers above are from one local Ollama run on one machine, not a production dataset. The latency numbers (P95, SLA pass rate) are Ollama `total_duration`, which most likely includes time spent queued in Ollama (the 16 model calls arrive together; per-call generation was roughly 7–20 s), so latency, and its 10-point share of the composite, is only a rough signal. Without the latency term the gap is 14.8 points (83.8 vs 69.0). Mock mode is always labeled as mock and is not a live model score. This is a personal project.
 
 ## Links in n8n
 
@@ -59,7 +61,7 @@ open -a Ollama
 curl http://127.0.0.1:11434/api/tags
 ```
 
-Context in the pipeline is capped at `4096`. For a live interview demo, set `quick_demo: true` (3 cases). A full 8×2 run plus the judge on 14B usually finishes in a few minutes; on 27B it is more like 15–40 minutes.
+Context in the pipeline is capped at `4096`. For a live interview demo, set `quick_demo: true` (3 cases). A full 8×2 run plus the judge on 14B took about 7 minutes on 14 Dec 2026; on 27B it is more like 15–40 minutes.
 
 LM Studio is not installed. The local n8n instance has no credentials yet — Ollama does not need them.
 
@@ -96,4 +98,4 @@ Webhook (disabled, for the CI part of the story): `POST /webhook/llm-eval/run` w
 - `scripts/lib.js` — dataset, prompts, and scoring (covered by unit tests)
 - `scripts/nodes/` — n8n node code
 - `scripts/build_and_upload.py` — build and upload to local n8n
-- `workflows/` — JSON export. It still contains the previous copy of `scripts/lib.js`. `scripts/build_and_upload.py` talks to local n8n and is not run from CI. After a scoring change, rebuild the export on a machine where n8n is already running.
+- `workflows/` — sanitized JSON export (no credentials or webhook IDs), rebuilt on 14 Dec 2026 from the current `scripts/lib.js` with `scripts/build_and_upload.py`. The script talks to local n8n and is not run from CI. After a scoring change, rebuild the export on a machine where n8n is running.

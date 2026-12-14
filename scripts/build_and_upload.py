@@ -397,7 +397,7 @@ def build_main_workflow(error_id: str | None):
             color="purple",
         ),
         sticky(
-            "## 3. Live LLM or mock\n\n**n8n:** an IF node branches without loops (an extra connection back to itself can spam the output).\n\nTrue → `POST /api/chat` (5 minute timeout, 1 retry). Latency and tokens come from the Ollama response (`total_duration`, `eval_count`).\n\nModel: `chat1` (Qwen3.8-27B). `temperature: 0`, `num_ctx: 4096`.",
+            "## 3. Live LLM or mock\n\n**n8n:** an IF node branches without loops (an extra connection back to itself can spam the output).\n\nTrue → `POST /api/chat` (5 minute timeout, 1 retry). Latency and tokens come from the Ollama response (`total_duration`, `eval_count`).\n\nModel: `qwen2.5:14b` (local Ollama). `temperature: 0`, `num_ctx: 4096`.",
             [1420, 20],
             width=420,
             height=280,
@@ -439,7 +439,7 @@ def build_main_workflow(error_id: str | None):
             color="yellow",
         ),
         sticky(
-            "## How to show it in 3 minutes\n\n1. Open this canvas and walk left to right: trigger → dataset → checks → judge → gate.\n2. Click **Execute workflow**. If Ollama is off, you get an honest mock report.\n3. For a live run: `open -a Ollama`, and set `quick_demo: true` in the config (3 cases) — the 27B model is slow (~5 tok/s).\n4. Open the fresh `.md` in reports and show the v2 vs v1 delta.\n5. Mention the Error Handler and the disabled CI and schedule triggers.",
+            "## How to show it in 3 minutes\n\n1. Open this canvas and walk left to right: trigger → dataset → checks → judge → gate.\n2. Click **Execute workflow**. If Ollama is off, you get an honest mock report.\n3. For a live run: `open -a Ollama`, and set `quick_demo: true` in the config for a shorter 3-case run (a full 8x2 run on the 14B model takes several minutes).\n4. Open the fresh `.md` in reports and show the v2 vs v1 delta.\n5. Mention the Error Handler and the disabled CI and schedule triggers.",
             [6080, 40],
             width=400,
             height=340,
@@ -539,7 +539,11 @@ def curl_json(method: str, url: str, payload=None):
 def create_or_replace(workflow: dict, existing_name_to_id: dict) -> dict:
     name = workflow["name"]
     out_path = ROOT / "workflows" / (name.replace(" ", "_") + ".json")
-    out_path.write_text(json.dumps(workflow, ensure_ascii=False, indent=2), encoding="utf-8")
+    # The committed export is sanitized: webhook IDs are instance-specific, so they are dropped.
+    export = json.loads(json.dumps(workflow))
+    for n in export["nodes"]:
+        n.pop("webhookId", None)
+    out_path.write_text(json.dumps(export, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"wrote {out_path}")
     if name in existing_name_to_id:
         wf_id = existing_name_to_id[name]

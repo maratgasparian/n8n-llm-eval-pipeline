@@ -14,7 +14,7 @@ const CONFIG_DEFAULTS = {
   case_limit: 8,
   quick_demo: false,
   simulate_regression: false,
-  report_dir: (process.env.HOME || process.env.USERPROFILE || ".") + "/.n8n-files/n8n-llm-evals/reports",
+  report_dir: defaultReportDir(),
   regression: { composite_drop: 2, judge_drop: 0.2 },
   weights: COMPOSITE_WEIGHTS,
 };
