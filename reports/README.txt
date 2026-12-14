@@ -1,9 +1,7 @@
-Pipeline reports are written here only when n8n is started with extended file access:
+This folder holds local n8n reports. The report files are not committed; sanitized copies of runs are in examples/.
 
-  N8N_RESTRICT_FILE_ACCESS_TO="$HOME/.n8n-files;$HOME/Projects/n8n-llm-evals"
-
-By default n8n allows writes only under ~/.n8n-files, so working reports live in:
+By default, n8n only allows file writes under ~/.n8n-files, so reports go to:
 
   ~/.n8n-files/n8n-llm-evals/reports/
 
-~/Projects/start-n8n.sh is already updated: after you restart n8n, you can point report_dir in the node "1. Eval Config & Golden Dataset" at this folder.
+See the Reports and Running in stock n8n sections of the main README for the report_dir setting.
