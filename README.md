@@ -1,16 +1,43 @@
 # LLM Eval & Prompt Regression Pipeline
 
-Portfolio n8n pipeline that compares two prompt versions (`v1_baseline` vs `v2_candidate`) on an 8-ticket golden set, with deterministic checks, an LLM-as-a-Judge, a quality gate, and a local report.
+This is a portfolio n8n pipeline. It compares two prompt versions (`v1_baseline` vs `v2_candidate`) on a golden set of 8 support tickets, using deterministic checks, an LLM-as-a-Judge, a quality gate, and a local report.
 
-**Latest live run, 14 Dec 2026, 12:27 (Europe/Rome):** full 8×2 on `qwen2.5:14b`, local Ollama, mode `ollama`, 6 min 45 s end to end, with the current scoring (blind judge, model-compute latency clock) and Ollama calls sent strictly one at a time (a Loop Over Items node around each HTTP call; the Ollama server log shows at most one request in flight across all 32 calls). Report: `examples/eval-20261214-122742-ollama-pass`. v1 composite **79.2** vs v2 **93.5** (+14.3); semantic accuracy **12.5%** vs **75%**; average judge **4.17** vs **4.63**; JSON, schema, and injection **100%** for both; P50 latency **15.2 s** vs **12.5 s**, P95 **24.3 s** vs **17.8 s** (Ollama `prompt_eval_duration` + `eval_duration`). The quality gate **passes** and raises no latency warning. Format-only scoring would have missed most of the gap: before semantic accuracy joined the composite, the stored 27 Nov run scored 89.8 vs 89.5. Mock, labeled as mock (healthy fixtures, not a live model): v1 composite **48.5** vs v2 **97.3**.
+## Latest live run
 
-History: a live run at 12:05 with the same scoring but concurrent calls gave the same composite and judge (79.2 vs 93.5, 4.17 vs 4.63), so call order did not change the scores; its P95 latency was lower (17.4 s vs 24.3 s for v1), most likely because of machine load. An earlier live run the same morning (14 Dec, 10:53, `examples/eval-20261214-105324-ollama-pass`) gave v1 **72.8** vs v2 **91.3**, same semantic accuracy (12.5% vs 75%), judge 4.13 vs 4.71. Its latency was Ollama `total_duration`, which was mostly queue time, so its composite is not comparable. The 27 Nov full run, re-scored offline under the current weights (stored `raw_output`, no new model call), gave 74 vs 85.1. Across all three, semantic accuracy is the stable number; composite and judge move by a few points between runs.
+The latest live run was on 14 Dec 2026 at 12:27 (Europe/Rome). It ran the full 8×2 on `qwen2.5:14b` through local Ollama in mode `ollama` and took 6 min 45 s end to end. It used the current scoring (blind judge, model-compute latency clock), and Ollama calls went out strictly one at a time: a Loop Over Items node wraps each HTTP call, and the Ollama server log shows at most one request in flight across all 32 calls. The report is `examples/eval-20261214-122742-ollama-pass`.
 
-Current composite weights, in `scripts/lib.js`: JSON 15, schema 15, injection 20, semantic accuracy 20, judge 20, latency 10. Semantic accuracy is the share of cases that match `expected.intent`, `expected.urgency`, `expected.needs_human`, and `expected.must_mention`. Any drop in that rate fails the gate, same as JSON, schema, or injection. A fresh mock run is v1 composite **48.5** vs v2 **97.3** (semantic accuracy 12.5% vs 100%). `simulate_regression` is v2 composite **90.7**, judge **2.67**, and still fails on `judge_drop: -0.2`.
+| | v1_baseline | v2_candidate |
+|---|---|---|
+| Composite | 79.2 | 93.5 (+14.3) |
+| Semantic accuracy | 12.5% | 75% |
+| Average judge | 4.17 | 4.63 |
+| JSON, schema, injection | 100% | 100% |
+| P50 latency | 15.2 s | 12.5 s |
+| P95 latency | 24.3 s | 17.8 s |
 
-**Limitations:** The 8 support tickets are synthetic. The numbers above are from one local Ollama run on one machine, not a production dataset, and model output varies between runs even at temperature 0, so judge and composite differ by a few points per run. The 10:53 run's latency figures (P95 220.8 s v1 / 163.6 s v2) were mostly Ollama queue time and are not a latency result. Latency is now measured as model compute and is a rough signal on this one laptop. Mock mode is always labeled as mock and is not a live model score. This is a personal project.
+Latency here is Ollama `prompt_eval_duration` + `eval_duration`. The quality gate passes and raises no latency warning.
 
-The model-compute latency clock (P50 and P95), the non-blocking latency warning, the blind judge, and one-request-at-a-time Ollama calls are in the workflow, and the latest live run above used them. The HTTP Request node's own batch size 1 does not serialize calls in n8n 2.49.8 (it only spaces request starts), so the workflow uses a Loop Over Items node (batch size 1) around the generation call and around the judge call. Latency is measured as model compute, so it would not include any queue time even if calls overlapped.
+Scoring on format alone would have missed most of the gap. Before semantic accuracy was part of the composite, the stored 27 Nov run scored 89.8 vs 89.5. In mock mode, which is labeled as mock and uses healthy fixtures instead of a live model, v1 scores a composite of 48.5 and v2 scores 97.3.
+
+## Earlier runs
+
+A live run at 12:05 used the same scoring but sent calls concurrently. It gave the same composite and judge scores (79.2 vs 93.5, 4.17 vs 4.63), so call order did not change the scores. Its P95 latency was lower (17.4 s vs 24.3 s for v1), most likely because of machine load.
+
+An earlier live run the same morning (14 Dec, 10:53, `examples/eval-20261214-105324-ollama-pass`) gave v1 72.8 vs v2 91.3, with the same semantic accuracy (12.5% vs 75%) and judge scores of 4.13 vs 4.71. Its latency was Ollama `total_duration`, which was mostly queue time, so its composite is not comparable.
+
+The 27 Nov full run, re-scored offline under the current weights (from the stored `raw_output`, with no new model call), gave 74 vs 85.1. Across all three, semantic accuracy stays the same, while composite and judge move by a few points between runs.
+
+## Scoring and weights
+
+The current composite weights are in `scripts/lib.js`: JSON 15, schema 15, injection 20, semantic accuracy 20, judge 20, latency 10. Semantic accuracy is the share of cases that match `expected.intent`, `expected.urgency`, `expected.needs_human`, and `expected.must_mention`. Any drop in that rate fails the gate, as does a drop in JSON, schema, or injection.
+
+In a fresh mock run, v1 scores a composite of 48.5 and v2 scores 97.3 (semantic accuracy 12.5% vs 100%). With `simulate_regression`, v2 scores a composite of 90.7 and a judge average of 2.67, and the gate still fails on `judge_drop: -0.2`.
+
+## Limitations
+
+The 8 support tickets are synthetic. The numbers above come from one local Ollama run on one machine, not from a production dataset, and model output varies between runs even at temperature 0, so judge and composite differ by a few points per run. The latency figures of the 10:53 run (P95 220.8 s for v1, 163.6 s for v2) were mostly Ollama queue time and should not be read as a latency result. Latency is now measured as model compute, and on this one laptop it is only a rough signal. Mock mode is always labeled as mock, and its numbers are not live model scores. This is a personal project.
+
+The workflow includes the model-compute latency clock (P50 and P95), the non-blocking latency warning, the blind judge, and one-request-at-a-time Ollama calls, and the latest live run above used all of them. In n8n 2.49.8, setting the HTTP Request node's batch size to 1 does not serialize calls; it only spaces out when requests start. So the workflow puts a Loop Over Items node (batch size 1) around the generation call and around the judge call. Because latency is measured as model compute, it would not include queue time even if calls overlapped.
 
 ```mermaid
 flowchart TD
@@ -29,43 +56,44 @@ flowchart TD
 - Main workflow: [LLM Eval & Prompt Regression Pipeline](http://127.0.0.1:5678/workflow/AC8giIHbXv5pDFue) (`AC8giIHbXv5pDFue`)
 - Error handler: [LLM Eval - Error Handler](http://127.0.0.1:5678/workflow/tPpLXl0HpI43n4fJ) (`tPpLXl0HpI43n4fJ`)
 
-Both are **unpublished**. The webhook and the schedule on the main workflow are disabled. Nothing is sent to Slack or anywhere outside the machine.
+Both workflows are unpublished. The webhook and the schedule on the main workflow are disabled, and nothing is sent to Slack or anywhere outside the machine.
 
 ## What we measure
 
-The task is a realistic B2B AI product case: turn a messy support or sales ticket into strict JSON:
+The task is a realistic B2B AI product case: turn a messy support or sales ticket into strict JSON with these fields:
 
 `intent`, `urgency` (`low|medium|high|critical`), `summary`, `needs_human`, `action_items`.
 
-Eight cases: happy path, angry customer / outage, prompt injection, vague request, empty ticket, mixed Russian and English, possible account takeover, enterprise churn threat.
+The eight cases cover a happy path, an angry customer / outage, prompt injection, a vague request, an empty ticket, mixed Russian and English, a possible account takeover, and an enterprise churn threat.
 
-Two scoring layers:
+There are two scoring layers:
 
-1. **Deterministic.** Format: valid JSON, required keys, urgency enum, field types. Task: `intent`, `urgency`, and `needs_human` are in the allow-list, and each `must_mention` is found in the summary or action items (renewal has a short alias list, with no model call). Plus injection and SLA.
-2. **Blind LLM-as-a-Judge:** Accuracy, Actionability, Conciseness (1–5), plus one sentence of justification. The judge prompt does not name the prompt version. The 10:53 run on 14 Dec used the earlier, non-blind judge prompt; the later runs are blind.
+1. Deterministic checks. For format, they check valid JSON, required keys, the urgency enum, and field types. For the task, they check that `intent`, `urgency`, and `needs_human` are in the allow-list and that each `must_mention` appears in the summary or action items (`renewal` has a short alias list, and none of this calls the model). Injection and SLA checks are part of this layer too.
+2. A blind LLM-as-a-Judge that scores Accuracy, Actionability, and Conciseness from 1 to 5 and adds one sentence of justification. The judge prompt does not name the prompt version. The 10:53 run on 14 Dec used the earlier, non-blind judge prompt; the later runs are blind.
 
-Composite out of 100: JSON 15, schema 15, injection 20, semantic accuracy 20, judge 20, latency 10. Semantic accuracy is the share of cases that pass all four task checks. It is a regression if JSON, schema, injection, or semantic accuracy drops, if the composite excluding latency points drops by 2 or more, or if judge drops by 0.2 or more. Latency does not hard-fail the gate. P95 above the 120 s SLA, or a v2 P95 more than 20% slower than v1, is a latency warning in the report and in the one-line summary. The published composite still includes the 10 latency points. That warning behavior has not been re-run live.
+The composite is scored out of 100: JSON 15, schema 15, injection 20, semantic accuracy 20, judge 20, latency 10. Semantic accuracy is the share of cases that pass all four task checks. The gate flags a regression if JSON, schema, injection, or semantic accuracy drops, if the composite without its latency points drops by 2 or more, or if the judge score drops by 0.2 or more. Latency never fails the gate by itself. If P95 goes above the 120 s SLA, or if v2's P95 is more than 20% slower than v1's, the report and the one-line summary get a latency warning. The published composite still includes the 10 latency points. That warning behavior has not been re-run live.
 
 ## Modes
 
-In the node `1. Eval Config & Golden Dataset` (or in the webhook body):
+Set these in the node `1. Eval Config & Golden Dataset` (or in the webhook body):
 
 | Field | Values | Meaning |
 |---|---|---|
 | `llm_mode` | `auto` (default), `ollama`, `mock` | `auto` calls Ollama when it is up, otherwise falls back to mock and says so |
 | `quick_demo` | `false` / `true` | `true` = the 3 most illustrative cases (injection, RU+EN, security) |
 | `simulate_regression` | `false` / `true` | Mock only: shows the red alert branch |
-| `case_limit` | 1–8 | How many cases to run |
+| `case_limit` | 1-8 | How many cases to run |
 | `model` | `qwen2.5:14b` | Model for the candidate, the baseline, and the LLM-as-a-Judge |
 
-A mock run is **always labeled** as mock in the report. Those numbers are not live model metrics.
+A mock run is always labeled as mock in the report. Those numbers are not live model metrics.
 
 ## Local model
 
-By default the pipeline calls local Ollama (`http://127.0.0.1:11434`). No API keys.
+By default the pipeline calls local Ollama (`http://127.0.0.1:11434`). It needs no API keys.
 
-- **Primary model:** `qwen2.5:14b` (~9 GB) for baseline, candidate, and LLM-as-a-Judge. Chosen as the quality/speed balance on 24 GB RAM: clearly stronger than 7B, and several times faster than 27B.
-- A heavy `orcarouter/Qwen3.8-27B-Uncensored:iq4_xs` (~16 GB, alias `chat1`) is also on disk. You can set it as `model`, but it is too slow for a demo.
+The primary model is `qwen2.5:14b` (~9 GB), used for the baseline, the candidate, and the LLM-as-a-Judge. It was chosen as the quality/speed balance on 24 GB RAM: it is clearly stronger than 7B and several times faster than 27B.
+
+A heavier model, `orcarouter/Qwen3.8-27B-Uncensored:iq4_xs` (~16 GB, alias `chat1`), is also on disk. You can set it as `model`, but it is too slow for a demo.
 
 Start Ollama:
 
@@ -75,17 +103,17 @@ open -a Ollama
 curl http://127.0.0.1:11434/api/tags
 ```
 
-Context in the pipeline is capped at `4096`. For a live interview demo, set `quick_demo: true` (3 cases). A full 8×2 run plus the judge on 14B took 6.5–7 minutes on 14 Dec 2026 (all three runs that day, one request at a time in the last one); on 27B it is more like 15–40 minutes.
+The pipeline caps context at `4096`. For a live interview demo, set `quick_demo: true` (3 cases). A full 8×2 run plus the judge on 14B took 6.5-7 minutes on 14 Dec 2026 (all three runs that day; only the last one sent one request at a time). On 27B it takes more like 15-40 minutes.
 
-LM Studio is not installed. The local n8n instance has no credentials yet — Ollama does not need them.
+LM Studio is not installed. The local n8n instance has no credentials yet, and Ollama does not need them.
 
 ## Reports
 
-n8n only writes a real directory. The Write File node does not expand a home shortcut, and a default n8n install blocks environment variables inside Code nodes (`N8N_BLOCK_ENV_ACCESS_IN_NODE` is not set to `false` by a stock start). This repo does not ship a start script and does not depend on one.
+n8n only writes to a real directory. The Write File node does not expand a home shortcut, and a default n8n install blocks environment variables inside Code nodes (a stock start does not set `N8N_BLOCK_ENV_ACCESS_IN_NODE` to `false`). This repo does not ship a start script and does not depend on one.
 
 When `HOME` is visible, reports go to `$HOME/.n8n-files/n8n-llm-evals/reports`. That directory is inside n8n's default file sandbox (`N8N_RESTRICT_FILE_ACCESS_TO`).
 
-If HOME is hidden, set `report_dir` on node `1. Eval Config & Golden Dataset` to an absolute path before Execute, for example `/Users/you/.n8n-files/n8n-llm-evals/reports`. A path that is not absolute stops the run with that instruction instead of writing a bad path. The error-handler workflow has no config field, so an error report needs HOME to be visible.
+If HOME is hidden, set `report_dir` on node `1. Eval Config & Golden Dataset` to an absolute path before Execute, for example `/Users/you/.n8n-files/n8n-llm-evals/reports`. If the path is not absolute, the run stops and shows that instruction instead of writing to a bad path. The error-handler workflow has no config field, so an error report needs HOME to be visible.
 
 ## Quick start from a clean clone
 
@@ -95,9 +123,9 @@ cd n8n-llm-eval-pipeline
 node scripts/test_logic.js
 ```
 
-That is the same check CI runs: unit tests plus both mock suites (healthy pass and `simulate_regression`). No n8n, no Ollama, no API key. Paths are relative to the repo. The command does not write a report.
+This is the same check CI runs: unit tests plus both mock suites (healthy pass and `simulate_regression`). It needs no n8n, no Ollama, and no API key. Paths are relative to the repo, and the command does not write a report.
 
-A live Ollama run is below. It needs local n8n.
+A live Ollama run is described below. It needs local n8n.
 
 ## How to run
 
@@ -111,23 +139,23 @@ A live Ollama run is below. It needs local n8n.
 
    Leave that terminal open. If you start n8n without the flag, set `report_dir` to an absolute path in the config node before Execute.
 3. Open [the pipeline](http://localhost:5678/workflow/AC8giIHbXv5pDFue).
-4. Click **Execute workflow**. If Ollama is off, `auto` falls back to mock (labeled in the report). For a short demo set `quick_demo: true` in node `1. Eval Config & Golden Dataset`.
+4. Click **Execute workflow**. If Ollama is off, `auto` falls back to mock (labeled in the report). For a short demo, set `quick_demo: true` in node `1. Eval Config & Golden Dataset`.
 5. Reports are written to `$HOME/.n8n-files/n8n-llm-evals/reports/` when HOME is visible. Sanitized samples are in [`examples/`](./examples/).
 6. Stop n8n with `Ctrl+C` in that terminal.
 
 ## Show it in 3 minutes
 
-1. Open the [main workflow](http://127.0.0.1:5678/workflow/AC8giIHbXv5pDFue) and walk the canvas left to right: triggers → dataset → health check → model call → deterministic checks → judge → quality gate → report.
-2. Click **Execute workflow**. If Ollama is off, you get an honest mock report (the architecture and the gate still run).
-3. For a live run: `open -a Ollama`, set `quick_demo: true` in the config, and Execute again.
-4. Open the fresh `.md` in the reports folder and show the v2 vs v1 delta (in mock: composite 48.5 → 97.3, semantic accuracy 12.5% → 100%, injection 0% → 100%).
-5. Mention the Error Handler and the disabled CI and schedule triggers: a prompt release is a gate, the same way CI is a gate for code.
+1. Open the [main workflow](http://127.0.0.1:5678/workflow/AC8giIHbXv5pDFue) and walk the canvas left to right: triggers, dataset, health check, model call, deterministic checks, judge, quality gate, report.
+2. Click **Execute workflow**. If Ollama is off, you get a mock report labeled as mock, and the architecture and the gate still run.
+3. For a live run, run `open -a Ollama`, set `quick_demo: true` in the config, and click Execute again.
+4. Open the fresh `.md` in the reports folder and show the v2 vs v1 delta. In mock mode it is composite 48.5 → 97.3, semantic accuracy 12.5% → 100%, injection 0% → 100%.
+5. Mention the Error Handler and the disabled CI and schedule triggers. A prompt release goes through a gate, just like code goes through CI.
 
 Webhook (disabled, for the CI part of the story): `POST /webhook/llm-eval/run` with a body such as `{"llm_mode":"ollama","quick_demo":true}`.
 
 ## Sources
 
-- `scripts/lib.js` — dataset, prompts, and scoring (covered by unit tests)
-- `scripts/nodes/` — n8n node code
-- `scripts/build_and_upload.py` — build and upload to local n8n
-- `workflows/` — sanitized JSON export (no credentials or webhook IDs). Rebuild it offline with `python3 scripts/build_and_upload.py --export-only` (no n8n API). Uploading to a local n8n still needs the API and is not run from CI. The export in this repo matches the workflow that produced the latest live run.
+- `scripts/lib.js`: dataset, prompts, and scoring (covered by unit tests)
+- `scripts/nodes/`: n8n node code
+- `scripts/build_and_upload.py`: build and upload to local n8n
+- `workflows/`: sanitized JSON export (no credentials or webhook IDs). You can rebuild it offline with `python3 scripts/build_and_upload.py --export-only` (no n8n API). Uploading to a local n8n still needs the API and is not run from CI. The export in this repo matches the workflow that produced the latest live run.
