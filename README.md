@@ -125,7 +125,7 @@ The pipeline runs on an unmodified n8n. It needs no custom start script and no c
    npx n8n
    ```
 
-   Leave that terminal open. n8n is then at http://localhost:5678.
+   Leave that terminal open. n8n is then at http://localhost:5678. The first time you open it, n8n asks you to create an owner account; this stays on your machine.
 2. Import both files from [`workflows/`](./workflows/) in the n8n editor, or from the command line:
 
    ```bash
@@ -133,12 +133,12 @@ The pipeline runs on an unmodified n8n. It needs no custom start script and no c
    npx n8n import:workflow --input="workflows/LLM_Eval_&_Prompt_Regression_Pipeline.json"
    ```
 
-3. Open the main workflow and check the report path. Without the env flag above, Code nodes cannot read `HOME`, so set `report_dir` in node `1. Eval Config & Golden Dataset` to an absolute path inside n8n's default file folder, for example `/Users/you/.n8n-files/n8n-llm-evals/reports`. n8n creates the folder if it does not exist yet. Then run the workflow as described in [How to run](#how-to-run).
+3. Open the main workflow and check the report path. Without the env flag above, Code nodes cannot read `HOME`, so set `report_dir` in node `1. Eval Config & Golden Dataset` to an absolute path inside n8n's default file folder, for example `/Users/you/.n8n-files/n8n-llm-evals/reports`. Create the folder before the first run, for example with `mkdir -p ~/.n8n-files/n8n-llm-evals/reports`. On a fresh n8n it does not exist yet, and the run then fails at the Write File node with "The file or directory does not exist". Then run the workflow as described in [How to run](#how-to-run).
 
 Two things to know after an import:
 
-- The error handler is linked from the main workflow through `settings.errorWorkflow`, which holds the ID the error handler had on the author's n8n. After an import, n8n gives the workflows new IDs, so open the main workflow's settings and pick `LLM Eval - Error Handler` as its error workflow again. The main pipeline runs either way; only the error report depends on this.
-- The error handler has no `report_dir` field, so it can only find the reports folder when HOME is visible to Code nodes. Start n8n with `N8N_BLOCK_ENV_ACCESS_IN_NODE=false` if you want error reports to be written.
+- The error handler is linked from the main workflow through `settings.errorWorkflow`, which holds the ID the error handler had on the author's n8n. After an import, n8n gives the workflows new IDs, so open the main workflow's settings and pick `LLM Eval - Error Handler` as its error workflow again. n8n only accepts an error workflow that is published, so publish `LLM Eval - Error Handler` first. It has only an Error Trigger, so publishing it does not start anything on its own. The main pipeline runs either way; only the error report depends on this.
+- The error handler has no `report_dir` field, so it can only find the reports folder when HOME is visible to Code nodes. Start n8n with `N8N_BLOCK_ENV_ACCESS_IN_NODE=false` if you want error reports to be written. Also note that n8n does not call an error workflow when a run started with **Execute workflow** fails. The error handler runs for failures in executions started by a trigger, such as the webhook or the schedule.
 
 If you run n8n in Docker, keep in mind that the model and judge calls go to `http://127.0.0.1:11434`, which inside a container is the container itself. Live runs need Ollama reachable at that address, or the URL has to be changed in the health-check, model, and judge nodes. Those three nodes use a fixed URL. Mock mode works in Docker without changes. This setup was not tested in Docker.
 
