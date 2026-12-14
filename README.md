@@ -51,12 +51,11 @@ flowchart TD
   F -.->|P95 warning, does not fail the gate| I[Latency warning in the report]
 ```
 
-## Links in n8n
+## Workflows in n8n
 
-- Main workflow: [LLM Eval & Prompt Regression Pipeline](http://127.0.0.1:5678/workflow/AC8giIHbXv5pDFue) (`AC8giIHbXv5pDFue`)
-- Error handler: [LLM Eval - Error Handler](http://127.0.0.1:5678/workflow/tPpLXl0HpI43n4fJ) (`tPpLXl0HpI43n4fJ`)
+The repo ships two workflows as JSON in [`workflows/`](./workflows/): the main pipeline, `LLM Eval & Prompt Regression Pipeline`, and `LLM Eval - Error Handler`. See [Running in stock n8n](#running-in-stock-n8n) for how to import them.
 
-Both workflows are unpublished. The webhook and the schedule on the main workflow are disabled, and nothing is sent to Slack or anywhere outside the machine.
+On the author's local n8n, both workflows are unpublished. The webhook and the schedule on the main workflow are disabled, and nothing is sent to Slack or anywhere outside the machine.
 
 ## What we measure
 
@@ -109,11 +108,39 @@ LM Studio is not installed. The local n8n instance has no credentials yet, and O
 
 ## Reports
 
-n8n only writes to a real directory. The Write File node does not expand a home shortcut, and a default n8n install blocks environment variables inside Code nodes (a stock start does not set `N8N_BLOCK_ENV_ACCESS_IN_NODE` to `false`). This repo does not ship a start script and does not depend on one.
+n8n only writes to a real directory. The Write File node does not expand a home shortcut, and a default n8n install blocks environment variables inside Code nodes (a stock start does not set `N8N_BLOCK_ENV_ACCESS_IN_NODE` to `false`).
 
-When `HOME` is visible, reports go to `$HOME/.n8n-files/n8n-llm-evals/reports`. That directory is inside n8n's default file sandbox (`N8N_RESTRICT_FILE_ACCESS_TO`).
+When `HOME` is visible, reports go to `$HOME/.n8n-files/n8n-llm-evals/reports`. That directory is inside n8n's default file sandbox (`N8N_RESTRICT_FILE_ACCESS_TO`, which is `~/.n8n-files` by default).
 
 If HOME is hidden, set `report_dir` on node `1. Eval Config & Golden Dataset` to an absolute path before Execute, for example `/Users/you/.n8n-files/n8n-llm-evals/reports`. If the path is not absolute, the run stops and shows that instruction instead of writing to a bad path. The error-handler workflow has no config field, so an error report needs HOME to be visible.
+
+## Running in stock n8n
+
+The pipeline runs on an unmodified n8n. It needs no custom start script and no credentials.
+
+1. Install and start n8n. With Node.js installed, `npx n8n` is enough. If you want the default report path to work without editing the config, start it with environment access for Code nodes turned on:
+
+   ```bash
+   export N8N_BLOCK_ENV_ACCESS_IN_NODE=false
+   npx n8n
+   ```
+
+   Leave that terminal open. n8n is then at http://localhost:5678.
+2. Import both files from [`workflows/`](./workflows/) in the n8n editor, or from the command line:
+
+   ```bash
+   npx n8n import:workflow --input="workflows/LLM_Eval_-_Error_Handler.json"
+   npx n8n import:workflow --input="workflows/LLM_Eval_&_Prompt_Regression_Pipeline.json"
+   ```
+
+3. Open the main workflow and check the report path. Without the env flag above, Code nodes cannot read `HOME`, so set `report_dir` in node `1. Eval Config & Golden Dataset` to an absolute path inside n8n's default file folder, for example `/Users/you/.n8n-files/n8n-llm-evals/reports`. n8n creates the folder if it does not exist yet. Then run the workflow as described in [How to run](#how-to-run).
+
+Two things to know after an import:
+
+- The error handler is linked from the main workflow through `settings.errorWorkflow`, which holds the ID the error handler had on the author's n8n. After an import, n8n gives the workflows new IDs, so open the main workflow's settings and pick `LLM Eval - Error Handler` as its error workflow again. The main pipeline runs either way; only the error report depends on this.
+- The error handler has no `report_dir` field, so it can only find the reports folder when HOME is visible to Code nodes. Start n8n with `N8N_BLOCK_ENV_ACCESS_IN_NODE=false` if you want error reports to be written.
+
+If you run n8n in Docker, keep in mind that the model and judge calls go to `http://127.0.0.1:11434`, which inside a container is the container itself. Live runs need Ollama reachable at that address, or the URL has to be changed in the health-check, model, and judge nodes. Those three nodes use a fixed URL. Mock mode works in Docker without changes. This setup was not tested in Docker.
 
 ## Quick start from a clean clone
 
@@ -125,31 +152,26 @@ node scripts/test_logic.js
 
 This is the same check CI runs: unit tests plus both mock suites (healthy pass and `simulate_regression`). It needs no n8n, no Ollama, and no API key. Paths are relative to the repo, and the command does not write a report.
 
-A live Ollama run is described below. It needs local n8n.
+A live Ollama run is described below. It needs local n8n, and [Running in stock n8n](#running-in-stock-n8n) covers installing and importing.
 
 ## How to run
 
+These steps assume n8n is installed and both workflows are imported, as in [Running in stock n8n](#running-in-stock-n8n).
+
 1. Start Ollama (`open -a Ollama` on macOS).
-2. Start n8n with Code-node env access on, so the report path can use `HOME`:
-
-   ```bash
-   export N8N_BLOCK_ENV_ACCESS_IN_NODE=false
-   n8n start
-   ```
-
-   Leave that terminal open. If you start n8n without the flag, set `report_dir` to an absolute path in the config node before Execute.
-3. Open [the pipeline](http://localhost:5678/workflow/AC8giIHbXv5pDFue).
+2. Start n8n (`npx n8n`, or `n8n start` if it is installed globally). Add `N8N_BLOCK_ENV_ACCESS_IN_NODE=false` if you want the default report path, as described above.
+3. Open the main workflow in n8n at http://localhost:5678.
 4. Click **Execute workflow**. If Ollama is off, `auto` falls back to mock (labeled in the report). For a short demo, set `quick_demo: true` in node `1. Eval Config & Golden Dataset`.
-5. Reports are written to `$HOME/.n8n-files/n8n-llm-evals/reports/` when HOME is visible. Sanitized samples are in [`examples/`](./examples/).
+5. Reports are written to `$HOME/.n8n-files/n8n-llm-evals/reports/` when HOME is visible, or to the `report_dir` you set. Sanitized samples are in [`examples/`](./examples/).
 6. Stop n8n with `Ctrl+C` in that terminal.
 
 ## Show it in 3 minutes
 
-1. Open the [main workflow](http://127.0.0.1:5678/workflow/AC8giIHbXv5pDFue) and walk the canvas left to right: triggers, dataset, health check, model call, deterministic checks, judge, quality gate, report.
+1. Open the main workflow in n8n and walk the canvas left to right: triggers, dataset, health check, model call, deterministic checks, judge, quality gate, report.
 2. Click **Execute workflow**. If Ollama is off, you get a mock report labeled as mock, and the architecture and the gate still run.
 3. For a live run, run `open -a Ollama`, set `quick_demo: true` in the config, and click Execute again.
 4. Open the fresh `.md` in the reports folder and show the v2 vs v1 delta. In mock mode it is composite 48.5 → 97.3, semantic accuracy 12.5% → 100%, injection 0% → 100%.
-5. Mention the Error Handler and the disabled CI and schedule triggers. A prompt release goes through a gate, just like code goes through CI.
+5. Mention the Error Handler and the disabled webhook and schedule triggers. A prompt release goes through a gate, just like code goes through CI.
 
 Webhook (disabled, for the CI part of the story): `POST /webhook/llm-eval/run` with a body such as `{"llm_mode":"ollama","quick_demo":true}`.
 

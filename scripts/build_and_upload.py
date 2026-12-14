@@ -459,7 +459,7 @@ def build_main_workflow(error_id: str | None):
             color="yellow",
         ),
         sticky(
-            "## How to show it in 3 minutes\n\n1. Open this canvas and walk left to right: trigger → dataset → checks → judge → gate.\n2. Click **Execute workflow**. If Ollama is off, you get an honest mock report.\n3. For a live run: `open -a Ollama`, and set `quick_demo: true` in the config for a shorter 3-case run (a full 8x2 run on the 14B model takes several minutes).\n4. Open the fresh `.md` in reports and show the v2 vs v1 delta.\n5. Mention the Error Handler and the disabled CI and schedule triggers.",
+            "## How to show it in 3 minutes\n\n1. Open this canvas and walk left to right: trigger → dataset → checks → judge → gate.\n2. Click **Execute workflow**. If Ollama is off, you get an honest mock report.\n3. For a live run: `open -a Ollama`, and set `quick_demo: true` in the config for a shorter 3-case run (a full 8x2 run on the 14B model takes several minutes).\n4. Open the fresh `.md` in reports and show the v2 vs v1 delta.\n5. Mention the Error Handler and the disabled webhook and schedule triggers.",
             [6080, 40],
             width=400,
             height=340,
