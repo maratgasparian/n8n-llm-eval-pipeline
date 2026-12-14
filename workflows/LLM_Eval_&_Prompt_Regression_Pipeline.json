@@ -148,7 +148,7 @@
           },
           "conditions": [
             {
-              "id": "8e6d8973-e560-4db0-8da3-1f1b188f90da",
+              "id": "f0ffd078-8d54-46ba-91fe-2de66c4412c3",
               "leftValue": "={{ $json.use_live_llm }}",
               "rightValue": "",
               "operator": {
@@ -163,12 +163,26 @@
       }
     },
     {
+      "id": "69798300-9cd3-45f2-a22b-40777d6b81dc",
+      "name": "Loop: One Model Call at a Time",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        1620,
+        200
+      ],
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      }
+    },
+    {
       "id": "2317a36c-5060-49c3-98e4-1486e494c591",
       "name": "Call Model (Ollama)",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [
-        1800,
+        1980,
         200
       ],
       "parameters": {
@@ -184,12 +198,6 @@
               "fullResponse": true,
               "neverError": true,
               "responseFormat": "json"
-            }
-          },
-          "batching": {
-            "batch": {
-              "batchSize": 1,
-              "batchInterval": 0
             }
           }
         },
@@ -238,7 +246,7 @@
           },
           "conditions": [
             {
-              "id": "59e96af1-413e-4376-b03e-63a753760a23",
+              "id": "5adf0674-00e4-42d0-9a60-17280a8dc970",
               "leftValue": "={{ $json.use_live_llm }}",
               "rightValue": "",
               "operator": {
@@ -253,12 +261,26 @@
       }
     },
     {
+      "id": "0062e9c1-2e3e-4f64-8122-3a7b334c118c",
+      "name": "Loop: One Judge Call at a Time",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        2700,
+        200
+      ],
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      }
+    },
+    {
       "id": "8491a2a3-79fd-4c75-b1bd-43701e955d77",
       "name": "Call Judge (Ollama)",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [
-        2880,
+        3060,
         200
       ],
       "parameters": {
@@ -274,12 +296,6 @@
               "fullResponse": true,
               "neverError": true,
               "responseFormat": "json"
-            }
-          },
-          "batching": {
-            "batch": {
-              "batchSize": 1,
-              "batchInterval": 0
             }
           }
         },
@@ -343,7 +359,7 @@
           },
           "conditions": [
             {
-              "id": "e812609d-e749-4b5a-ac0e-91fe889e8aba",
+              "id": "bc889ee2-47a6-4b67-9344-a0b49f9996ea",
               "leftValue": "={{ $json.regression_detected }}",
               "rightValue": "",
               "operator": {
@@ -563,7 +579,7 @@
         20
       ],
       "parameters": {
-        "content": "## 3. Live LLM or mock\n\n**n8n:** an IF node branches without loops (an extra connection back to itself can spam the output).\n\nTrue → `POST /api/chat` (5 minute timeout, 1 retry). The HTTP node has batch size 1, but n8n 2.49.8 still sends all 16 requests together and Ollama runs them one after another, so queue time is real. The judge node starts only after generation finishes.\n\nLatency is Ollama `prompt_eval_duration` + `eval_duration` (model compute). `total_duration` is stored beside it. The 14 Dec run used `total_duration` while all 16 calls were in flight, so that P95 was mostly queue time.\n\nModel: `qwen2.5:14b` (local Ollama). `temperature: 0`, `num_ctx: 4096`.",
+        "content": "## 3. Live LLM or mock\n\n**n8n:** an IF node branches, and a Loop Over Items node feeds Ollama one request at a time.\n\nTrue → `POST /api/chat` (5 minute timeout, 1 retry). A Loop Over Items node (batch size 1) feeds the HTTP node one ticket at a time and takes the response back before sending the next, so only one request is in flight. The loop exits to the parser only after all 16 calls are done, in the original order. The judge stage works the same way and starts after generation finishes.\n\nLatency is Ollama `prompt_eval_duration` + `eval_duration` (model compute). `total_duration` is stored beside it. The 14 Dec run used `total_duration` while all 16 calls were in flight, so that P95 was mostly queue time.\n\nModel: `qwen2.5:14b` (local Ollama). `temperature: 0`, `num_ctx: 4096`.",
         "width": 420,
         "height": 280,
         "color": 6
@@ -595,7 +611,7 @@
         20
       ],
       "parameters": {
-        "content": "## 5. Layer 2 — blind LLM-as-a-Judge\n\nThe same local Ollama scores 1–5 on three axes: Accuracy / Actionability / Conciseness, plus one sentence of justification. The judge prompt does not say which prompt produced the output.\n\nJudge calls are also queued in Ollama (HTTP batch size 1 does not serialize them). In mock mode the judge is synthetic and labeled `source: mock`.",
+        "content": "## 5. Layer 2 — blind LLM-as-a-Judge\n\nThe same local Ollama scores 1–5 on three axes: Accuracy / Actionability / Conciseness, plus one sentence of justification. The judge prompt does not say which prompt produced the output.\n\nJudge calls also go through a Loop Over Items node (batch size 1), so one judge request is in flight at a time. In mock mode the judge is synthetic and labeled `source: mock`.",
         "width": 420,
         "height": 260,
         "color": 6
@@ -737,7 +753,7 @@
       "main": [
         [
           {
-            "node": "Call Model (Ollama)",
+            "node": "Loop: One Model Call at a Time",
             "type": "main",
             "index": 0
           }
@@ -751,11 +767,29 @@
         ]
       ]
     },
-    "Call Model (Ollama)": {
+    "Loop: One Model Call at a Time": {
       "main": [
         [
           {
             "node": "3. Parse Output + Deterministic Checks",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Call Model (Ollama)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call Model (Ollama)": {
+      "main": [
+        [
+          {
+            "node": "Loop: One Model Call at a Time",
             "type": "main",
             "index": 0
           }
@@ -777,7 +811,7 @@
       "main": [
         [
           {
-            "node": "Call Judge (Ollama)",
+            "node": "Loop: One Judge Call at a Time",
             "type": "main",
             "index": 0
           }
@@ -791,11 +825,29 @@
         ]
       ]
     },
-    "Call Judge (Ollama)": {
+    "Loop: One Judge Call at a Time": {
       "main": [
         [
           {
             "node": "4. Parse Judge Scores",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Call Judge (Ollama)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call Judge (Ollama)": {
+      "main": [
+        [
+          {
+            "node": "Loop: One Judge Call at a Time",
             "type": "main",
             "index": 0
           }
