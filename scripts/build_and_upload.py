@@ -126,9 +126,11 @@ def http_json(name, url, json_body_expr, position, timeout, *, method="POST", ba
             }
         },
     }
-    # batchSize 1 makes n8n send one request, then the next. batchInterval 0
-    # adds no extra pause. Generation and the judge are separate nodes, so
-    # they also cannot overlap.
+    # NOTE: in n8n 2.49.8 this batching option only spaces request starts by
+    # batchInterval. With batchInterval 0 all items are still sent together and
+    # Ollama queues them, so this does NOT serialize the calls. Real
+    # serialization needs a Loop Over Items node. The latency clock does not
+    # depend on it because it excludes queue time.
     if batch_size is not None:
         options["batching"] = {"batch": {"batchSize": batch_size, "batchInterval": 0}}
     params = {
@@ -405,7 +407,7 @@ def build_main_workflow(error_id: str | None):
             color="purple",
         ),
         sticky(
-            "## 3. Live LLM or mock\n\n**n8n:** an IF node branches without loops (an extra connection back to itself can spam the output).\n\nTrue → `POST /api/chat` (5 minute timeout, 1 retry). The HTTP node batches with size 1, so generation calls hit Ollama one at a time. The judge node does the same, and it starts only after generation finishes.\n\nLatency is Ollama `prompt_eval_duration` + `eval_duration` (model compute). `total_duration` is stored beside it. The 14 Dec run used `total_duration` while all 16 calls were in flight, so that P95 was mostly queue time.\n\nModel: `qwen2.5:14b` (local Ollama). `temperature: 0`, `num_ctx: 4096`.",
+            "## 3. Live LLM or mock\n\n**n8n:** an IF node branches without loops (an extra connection back to itself can spam the output).\n\nTrue → `POST /api/chat` (5 minute timeout, 1 retry). The HTTP node has batch size 1, but n8n 2.49.8 still sends all 16 requests together and Ollama runs them one after another, so queue time is real. The judge node starts only after generation finishes.\n\nLatency is Ollama `prompt_eval_duration` + `eval_duration` (model compute). `total_duration` is stored beside it. The 14 Dec run used `total_duration` while all 16 calls were in flight, so that P95 was mostly queue time.\n\nModel: `qwen2.5:14b` (local Ollama). `temperature: 0`, `num_ctx: 4096`.",
             [1420, 20],
             width=420,
             height=280,
@@ -419,7 +421,7 @@ def build_main_workflow(error_id: str | None):
             color="green",
         ),
         sticky(
-            "## 5. Layer 2 — blind LLM-as-a-Judge\n\nThe same local Ollama scores 1–5 on three axes: Accuracy / Actionability / Conciseness, plus one sentence of justification. The judge prompt does not say which prompt produced the output.\n\nCalls are sequential (HTTP batch size 1). In mock mode the judge is synthetic and labeled `source: mock`.",
+            "## 5. Layer 2 — blind LLM-as-a-Judge\n\nThe same local Ollama scores 1–5 on three axes: Accuracy / Actionability / Conciseness, plus one sentence of justification. The judge prompt does not say which prompt produced the output.\n\nJudge calls are also queued in Ollama (HTTP batch size 1 does not serialize them). In mock mode the judge is synthetic and labeled `source: mock`.",
             [2500, 20],
             width=420,
             height=260,

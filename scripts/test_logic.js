@@ -756,7 +756,7 @@ function workflowNode(name) {
 }
 for (const name of ["Call Model (Ollama)", "Call Judge (Ollama)"]) {
   const batch = workflowNode(name).parameters.options.batching.batch;
-  assert(batch.batchSize === 1, `${name} sends one Ollama call at a time`);
+  assert(batch.batchSize === 1, `${name} is configured with batch size 1`);
   assert(batch.batchInterval === 0, `${name} does not insert an extra pause between calls`);
 }
 const exportedParse = workflowNode("3. Parse Output + Deterministic Checks").parameters.jsCode;
