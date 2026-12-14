@@ -664,6 +664,21 @@ function buildJudgePrompt(caseDef, version, modelOutput, det) {
   };
 }
 
+// Default report folder. The n8n Code-node sandbox has no `process`, so fall back to `$env`
+// (needs N8N_BLOCK_ENV_ACCESS_IN_NODE=false) and finally to a literal "~" path.
+function defaultReportDir() {
+  let home = "";
+  try {
+    if (typeof process !== "undefined" && process.env) home = process.env.HOME || process.env.USERPROFILE || "";
+  } catch (e) {}
+  if (!home) {
+    try {
+      if (typeof $env !== "undefined") home = $env.HOME || "";
+    } catch (e) {}
+  }
+  return (home || "~") + "/.n8n-files/n8n-llm-evals/reports";
+}
+
 module.exports = {
   REQUIRED_KEYS,
   URGENCY_ENUM,
@@ -683,4 +698,5 @@ module.exports = {
   DATASET,
   PROMPTS,
   buildJudgePrompt,
+  defaultReportDir,
 };

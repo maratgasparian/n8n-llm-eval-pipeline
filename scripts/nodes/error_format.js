@@ -28,6 +28,6 @@ const markdown = [
   "```",
   "",
 ].join("\n");
-const report_dir = (process.env.HOME || process.env.USERPROFILE || ".") + "/.n8n-files/n8n-llm-evals/reports";
+const report_dir = defaultReportDir();
 const path = `${report_dir}/error-${clock.stamp}.md`;
 return [{ json: { headline, markdown, report_path: path, workflow, execution_id: execution.id } }];
