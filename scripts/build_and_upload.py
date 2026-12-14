@@ -126,9 +126,9 @@ def http_json(name, url, json_body_expr, position, timeout, *, method="POST", ba
             }
         },
     }
-    # batchSize 1 makes n8n send one request, then the next. batchInterval 0
-    # adds no extra pause. Generation and the judge are separate nodes, so
-    # they also cannot overlap.
+    # NOTE: in n8n 2.49.8 the HTTP node batching option only spaces request
+    # starts by batchInterval, it does not serialize calls. The Ollama stages
+    # are serialized with a Loop Over Items node instead (see loop_one_at_a_time).
     if batch_size is not None:
         options["batching"] = {"batch": {"batchSize": batch_size, "batchInterval": 0}}
     params = {
@@ -156,6 +156,18 @@ def http_json(name, url, json_body_expr, position, timeout, *, method="POST", ba
         retryOnFail=(method != "GET"),
         maxTries=2,
         waitBetweenTries=3000,
+    )
+
+
+def loop_one_at_a_time(name, position):
+    # Loop Over Items (Split In Batches v3), batch size 1. Output 0 is "done"
+    # (all processed items, in order); output 1 is "loop" (the next single item).
+    return node(
+        name=name,
+        type="n8n-nodes-base.splitInBatches",
+        typeVersion=3,
+        position=list(position),
+        parameters={"batchSize": 1, "options": {}},
     )
 
 
@@ -341,20 +353,20 @@ def build_main_workflow(error_id: str | None):
         "Call Model (Ollama)",
         "http://127.0.0.1:11434/api/chat",
         "={{ $json.ollama_request }}",
-        [1800, 200],
+        [1980, 200],
         300000,
-        batch_size=1,
     )
+    n_loop_call = loop_one_at_a_time("Loop: One Model Call at a Time", [1620, 200])
     n_det = code_node("3. Parse Output + Deterministic Checks", code("03_parse_deterministic.js"), [2160, 420])
     n_if_judge = if_true("={{ $json.use_live_llm }}", name="IF: Need Live Judge?", position=[2520, 420])
     n_judge = http_json(
         "Call Judge (Ollama)",
         "http://127.0.0.1:11434/api/chat",
         "={{ $json.judge_request }}",
-        [2880, 200],
+        [3060, 200],
         300000,
-        batch_size=1,
     )
+    n_loop_judge = loop_one_at_a_time("Loop: One Judge Call at a Time", [2700, 200])
     n_parse_j = code_node("4. Parse Judge Scores", code("04_parse_judge.js"), [3240, 420])
     n_agg = code_node("5. Aggregate Metrics & Regression Gate", code("05_aggregate.js"), [3600, 420])
     n_if_reg = if_true("={{ $json.regression_detected }}", name="IF: Regression Detected?", position=[3960, 420])
@@ -405,7 +417,7 @@ def build_main_workflow(error_id: str | None):
             color="purple",
         ),
         sticky(
-            "## 3. Live LLM or mock\n\n**n8n:** an IF node branches without loops (an extra connection back to itself can spam the output).\n\nTrue → `POST /api/chat` (5 minute timeout, 1 retry). The HTTP node batches with size 1, so generation calls hit Ollama one at a time. The judge node does the same, and it starts only after generation finishes.\n\nLatency is Ollama `prompt_eval_duration` + `eval_duration` (model compute). `total_duration` is stored beside it. The 14 Dec run used `total_duration` while all 16 calls were in flight, so that P95 was mostly queue time.\n\nModel: `qwen2.5:14b` (local Ollama). `temperature: 0`, `num_ctx: 4096`.",
+            "## 3. Live LLM or mock\n\n**n8n:** an IF node branches, and a Loop Over Items node feeds Ollama one request at a time.\n\nTrue → `POST /api/chat` (5 minute timeout, 1 retry). A Loop Over Items node (batch size 1) feeds the HTTP node one ticket at a time and takes the response back before sending the next, so only one request is in flight. The loop exits to the parser only after all 16 calls are done, in the original order. The judge stage works the same way and starts after generation finishes.\n\nLatency is Ollama `prompt_eval_duration` + `eval_duration` (model compute). `total_duration` is stored beside it. The 14 Dec run used `total_duration` while all 16 calls were in flight, so that P95 was mostly queue time.\n\nModel: `qwen2.5:14b` (local Ollama). `temperature: 0`, `num_ctx: 4096`.",
             [1420, 20],
             width=420,
             height=280,
@@ -419,7 +431,7 @@ def build_main_workflow(error_id: str | None):
             color="green",
         ),
         sticky(
-            "## 5. Layer 2 — blind LLM-as-a-Judge\n\nThe same local Ollama scores 1–5 on three axes: Accuracy / Actionability / Conciseness, plus one sentence of justification. The judge prompt does not say which prompt produced the output.\n\nCalls are sequential (HTTP batch size 1). In mock mode the judge is synthetic and labeled `source: mock`.",
+            "## 5. Layer 2 — blind LLM-as-a-Judge\n\nThe same local Ollama scores 1–5 on three axes: Accuracy / Actionability / Conciseness, plus one sentence of justification. The judge prompt does not say which prompt produced the output.\n\nJudge calls also go through a Loop Over Items node (batch size 1), so one judge request is in flight at a time. In mock mode the judge is synthetic and labeled `source: mock`.",
             [2500, 20],
             width=420,
             height=260,
@@ -456,8 +468,8 @@ def build_main_workflow(error_id: str | None):
     ]
 
     nodes = [
-        n_manual, n_webhook, n_sched, n_config, n_health, n_plan, n_if_llm, n_call,
-        n_det, n_if_judge, n_judge, n_parse_j, n_agg, n_if_reg, n_alert, n_pass,
+        n_manual, n_webhook, n_sched, n_config, n_health, n_plan, n_if_llm, n_loop_call, n_call,
+        n_det, n_if_judge, n_loop_judge, n_judge, n_parse_j, n_agg, n_if_reg, n_alert, n_pass,
         n_prep, n_cjson, n_wjson, n_cmd, n_wmd, n_merge, n_final, *notes,
     ]
     links = [
@@ -467,13 +479,17 @@ def build_main_workflow(error_id: str | None):
         conn("1. Eval Config & Golden Dataset", "Check Ollama Health"),
         conn("Check Ollama Health", "2. Build Run Plan"),
         conn("2. Build Run Plan", "IF: Need Live LLM?"),
-        conn("IF: Need Live LLM?", "Call Model (Ollama)", 0),
+        conn("IF: Need Live LLM?", "Loop: One Model Call at a Time", 0),
+        conn("Loop: One Model Call at a Time", "Call Model (Ollama)", 1),
+        conn("Call Model (Ollama)", "Loop: One Model Call at a Time", 0),
+        conn("Loop: One Model Call at a Time", "3. Parse Output + Deterministic Checks", 0),
         conn("IF: Need Live LLM?", "3. Parse Output + Deterministic Checks", 1),
-        conn("Call Model (Ollama)", "3. Parse Output + Deterministic Checks"),
         conn("3. Parse Output + Deterministic Checks", "IF: Need Live Judge?"),
-        conn("IF: Need Live Judge?", "Call Judge (Ollama)", 0),
+        conn("IF: Need Live Judge?", "Loop: One Judge Call at a Time", 0),
+        conn("Loop: One Judge Call at a Time", "Call Judge (Ollama)", 1),
+        conn("Call Judge (Ollama)", "Loop: One Judge Call at a Time", 0),
+        conn("Loop: One Judge Call at a Time", "4. Parse Judge Scores", 0),
         conn("IF: Need Live Judge?", "4. Parse Judge Scores", 1),
-        conn("Call Judge (Ollama)", "4. Parse Judge Scores"),
         conn("4. Parse Judge Scores", "5. Aggregate Metrics & Regression Gate"),
         conn("5. Aggregate Metrics & Regression Gate", "IF: Regression Detected?"),
         conn("IF: Regression Detected?", "Format Regression Alert", 0),

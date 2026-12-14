@@ -754,11 +754,26 @@ function workflowNode(name) {
   assert(found, `workflow is missing ${name}`);
   return found;
 }
-for (const name of ["Call Model (Ollama)", "Call Judge (Ollama)"]) {
-  const batch = workflowNode(name).parameters.options.batching.batch;
-  assert(batch.batchSize === 1, `${name} sends one Ollama call at a time`);
-  assert(batch.batchInterval === 0, `${name} does not insert an extra pause between calls`);
+function targets(from, outputIndex) {
+  const outs = (workflow.connections[from] || {}).main || [];
+  return (outs[outputIndex] || []).map((c) => c.node);
 }
+for (const [loop, call, next] of [
+  ["Loop: One Model Call at a Time", "Call Model (Ollama)", "3. Parse Output + Deterministic Checks"],
+  ["Loop: One Judge Call at a Time", "Call Judge (Ollama)", "4. Parse Judge Scores"],
+]) {
+  const loopNode = workflowNode(loop);
+  assert(loopNode.type === "n8n-nodes-base.splitInBatches" && loopNode.typeVersion === 3, `${loop} is Loop Over Items v3`);
+  assert(loopNode.parameters.batchSize === 1, `${loop} has batch size 1`);
+  assert(JSON.stringify(targets(loop, 1)) === JSON.stringify([call]), `${loop} loop output feeds only ${call}`);
+  assert(JSON.stringify(targets(loop, 0)) === JSON.stringify([next]), `${loop} done output feeds only ${next}`);
+  assert(JSON.stringify(targets(call, 0)) === JSON.stringify([loop]), `${call} returns to ${loop}`);
+  assert(!(workflowNode(call).parameters.options || {}).batching, `${call} does not rely on HTTP batching`);
+}
+assert(targets("IF: Need Live LLM?", 0).join() === "Loop: One Model Call at a Time", "live generation enters the loop");
+assert(targets("IF: Need Live Judge?", 0).join() === "Loop: One Judge Call at a Time", "live judging enters the loop");
+assert(targets("IF: Need Live LLM?", 1).join() === "3. Parse Output + Deterministic Checks", "mock generation skips the loop");
+assert(targets("IF: Need Live Judge?", 1).join() === "4. Parse Judge Scores", "mock judging skips the loop");
 const exportedParse = workflowNode("3. Parse Output + Deterministic Checks").parameters.jsCode;
 assert(exportedParse.includes('buildJudgePrompt(planned.case, raw || "", det)'), "exported judge call is blind");
 assert(!exportedParse.includes("Version: ${version}"), "exported judge prompt has no version line");

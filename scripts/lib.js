@@ -533,12 +533,12 @@ function latencyWarningLines(warnings) {
 
 function latencyClockNote(clock) {
   if (clock === "prompt_eval_plus_eval") {
-    return "Latency clock: Ollama prompt_eval_duration + eval_duration (model compute). Calls run one at a time, so this is not queue time.";
+    return "Latency clock: Ollama prompt_eval_duration + eval_duration (model compute only; time a request waits in Ollama's queue is not counted).";
   }
-  if (clock === "eval_duration") return "Latency clock: Ollama eval_duration. Calls run one at a time.";
-  if (clock === "prompt_eval_duration") return "Latency clock: Ollama prompt_eval_duration. Calls run one at a time.";
+  if (clock === "eval_duration") return "Latency clock: Ollama eval_duration (queue time is not counted).";
+  if (clock === "prompt_eval_duration") return "Latency clock: Ollama prompt_eval_duration (queue time is not counted).";
   if (clock === "total_duration") {
-    return "Latency clock: Ollama total_duration. Calls run one at a time, so other requests are not sitting in the queue.";
+    return "Latency clock: Ollama total_duration. It includes any time a request waited in Ollama's queue.";
   }
   if (clock === "mock_fixture") return "Latency clock: mock fixture timings, not a live model.";
   if (clock === "mixed") return "Latency clock: mixed sources across cases.";
