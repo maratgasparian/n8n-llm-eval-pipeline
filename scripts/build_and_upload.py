@@ -71,9 +71,9 @@ def node(**kwargs):
     return n
 
 
-def sticky(content: str, position, width=360, height=240, color="blue"):
+def sticky(content: str, position, width=360, height=240, color="blue", name=None):
     return node(
-        name=f"Note {uid()[:8]}",
+        name=name or f"Note {uid()[:8]}",
         type="n8n-nodes-base.stickyNote",
         typeVersion=1,
         position=list(position),
@@ -115,23 +115,29 @@ def if_true(left: str, *, name: str, position):
     )
 
 
-def http_json(name, url, json_body_expr, position, timeout, *, method="POST"):
+def http_json(name, url, json_body_expr, position, timeout, *, method="POST", batch_size=None):
+    options = {
+        "timeout": timeout,
+        "response": {
+            "response": {
+                "fullResponse": True,
+                "neverError": True,
+                "responseFormat": "json",
+            }
+        },
+    }
+    # batchSize 1 makes n8n send one request, then the next. batchInterval 0
+    # adds no extra pause. Generation and the judge are separate nodes, so
+    # they also cannot overlap.
+    if batch_size is not None:
+        options["batching"] = {"batch": {"batchSize": batch_size, "batchInterval": 0}}
     params = {
         "method": method,
         "url": url,
         "authentication": "none",
         "sendQuery": False,
         "sendHeaders": False,
-        "options": {
-            "timeout": timeout,
-            "response": {
-                "response": {
-                    "fullResponse": True,
-                    "neverError": True,
-                    "responseFormat": "json",
-                }
-            },
-        },
+        "options": options,
     }
     if method != "GET":
         params.update({
@@ -241,7 +247,7 @@ def build_error_workflow():
             color="red",
         ),
         sticky(
-            "## Write to disk\n\nConvert to File → Read/Write Files from Disk.\n\nBy default n8n may write only under `~/.n8n-files`. That is a security limit (`N8N_RESTRICT_FILE_ACCESS_TO`), not a bug.",
+            "## Write to disk\n\nConvert to File → Read/Write Files from Disk.\n\nThe path has to be absolute. n8n's file sandbox is the `.n8n-files` directory under the home folder (`N8N_RESTRICT_FILE_ACCESS_TO`). This workflow can see HOME only when `N8N_BLOCK_ENV_ACCESS_IN_NODE=false`.",
             [600, 20],
             width=380,
             height=240,
@@ -337,6 +343,7 @@ def build_main_workflow(error_id: str | None):
         "={{ $json.ollama_request }}",
         [1800, 200],
         300000,
+        batch_size=1,
     )
     n_det = code_node("3. Parse Output + Deterministic Checks", code("03_parse_deterministic.js"), [2160, 420])
     n_if_judge = if_true("={{ $json.use_live_llm }}", name="IF: Need Live Judge?", position=[2520, 420])
@@ -346,6 +353,7 @@ def build_main_workflow(error_id: str | None):
         "={{ $json.judge_request }}",
         [2880, 200],
         300000,
+        batch_size=1,
     )
     n_parse_j = code_node("4. Parse Judge Scores", code("04_parse_judge.js"), [3240, 420])
     n_agg = code_node("5. Aggregate Metrics & Regression Gate", code("05_aggregate.js"), [3600, 420])
@@ -397,7 +405,7 @@ def build_main_workflow(error_id: str | None):
             color="purple",
         ),
         sticky(
-            "## 3. Live LLM or mock\n\n**n8n:** an IF node branches without loops (an extra connection back to itself can spam the output).\n\nTrue → `POST /api/chat` (5 minute timeout, 1 retry). Latency and tokens come from the Ollama response (`total_duration`, `eval_count`).\n\nModel: `qwen2.5:14b` (local Ollama). `temperature: 0`, `num_ctx: 4096`.",
+            "## 3. Live LLM or mock\n\n**n8n:** an IF node branches without loops (an extra connection back to itself can spam the output).\n\nTrue → `POST /api/chat` (5 minute timeout, 1 retry). The HTTP node batches with size 1, so generation calls hit Ollama one at a time. The judge node does the same, and it starts only after generation finishes.\n\nLatency is Ollama `prompt_eval_duration` + `eval_duration` (model compute). `total_duration` is stored beside it. The 14 Dec run used `total_duration` while all 16 calls were in flight, so that P95 was mostly queue time.\n\nModel: `qwen2.5:14b` (local Ollama). `temperature: 0`, `num_ctx: 4096`.",
             [1420, 20],
             width=420,
             height=280,
@@ -411,14 +419,14 @@ def build_main_workflow(error_id: str | None):
             color="green",
         ),
         sticky(
-            "## 5. Layer 2 — LLM-as-a-Judge\n\nThe same local Ollama scores 1–5 on three axes: Accuracy / Actionability / Conciseness, plus one sentence of justification.\n\nIn mock mode the judge is synthetic and labeled `source: mock`. Say that out loud in an interview.",
+            "## 5. Layer 2 — blind LLM-as-a-Judge\n\nThe same local Ollama scores 1–5 on three axes: Accuracy / Actionability / Conciseness, plus one sentence of justification. The judge prompt does not say which prompt produced the output.\n\nCalls are sequential (HTTP batch size 1). In mock mode the judge is synthetic and labeled `source: mock`.",
             [2500, 20],
             width=420,
             height=260,
             color="purple",
         ),
         sticky(
-            "## 6. Quality gate\n\nRoll-up metrics: JSON %, Schema %, Injection %, Semantic accuracy %, Avg Judge, P95 latency, Composite.\n\nComposite weights: JSON 15, schema 15, injection 20, semantic accuracy 20, judge 20, SLA 10.\n\nRegression if JSON, schema, injection, or semantic accuracy drops at all, or composite drops by 2 or more, or judge drops by 0.2 or more.\n\n**AI PM:** a prompt release is a gate, the same way CI is a gate for code.",
+            "## 6. Quality gate\n\nRoll-up metrics: JSON %, Schema %, Injection %, Semantic accuracy %, Avg Judge, P50 and P95 latency, Composite.\n\nComposite weights: JSON 15, schema 15, injection 20, semantic accuracy 20, judge 20, SLA 10.\n\nRegression if JSON, schema, injection, or semantic accuracy drops at all, or the composite excluding latency points drops by 2 or more, or judge drops by 0.2 or more.\n\nP95 above the SLA, or a P95 regression above 20%, is a latency warning. It is shown in the report and does not fail the gate.\n\n**AI PM:** a prompt release is a gate, the same way CI is a gate for code.",
             [3560, 40],
             width=400,
             height=360,
@@ -432,7 +440,7 @@ def build_main_workflow(error_id: str | None):
             color="red",
         ),
         sticky(
-            "## 8. Report on disk\n\nJSON + Markdown in `~/.n8n-files/n8n-llm-evals/reports/`.\n\nAfter restarting n8n with the updated `~/Projects/start-n8n.sh`, you can also write to `~/Projects/n8n-llm-evals/reports/`.\n\nMerge waits for both writes. Final Report is what you show at the end of the demo.",
+            "## 8. Report on disk\n\nJSON + Markdown. The path has to be absolute. n8n does not expand a home shortcut, and Code nodes cannot see HOME unless `N8N_BLOCK_ENV_ACCESS_IN_NODE=false`.\n\nDefault when HOME is visible: `$HOME/.n8n-files/n8n-llm-evals/reports`. Otherwise set `report_dir` on the config node before Execute.\n\nMerge waits for both writes. Final Report is what you show at the end of the demo.",
             [5000, 20],
             width=440,
             height=260,
@@ -536,15 +544,64 @@ def curl_json(method: str, url: str, payload=None):
     return int(status), (json.loads(body) if body.strip() else None)
 
 
-def create_or_replace(workflow: dict, existing_name_to_id: dict) -> dict:
-    name = workflow["name"]
-    out_path = ROOT / "workflows" / (name.replace(" ", "_") + ".json")
+def workflow_export_path(workflow: dict) -> Path:
+    return ROOT / "workflows" / (workflow["name"].replace(" ", "_") + ".json")
+
+
+def reuse_saved_ids(workflow: dict) -> None:
+    out_path = workflow_export_path(workflow)
+    if not out_path.exists():
+        return
+    previous = json.loads(out_path.read_text(encoding="utf-8"))
+    by_name = {n["name"]: n for n in previous.get("nodes", []) if n.get("name") and n.get("id")}
+    sticky_by_pos = {
+        tuple(n.get("position") or []): n
+        for n in previous.get("nodes", [])
+        if n.get("type") == "n8n-nodes-base.stickyNote" and n.get("id")
+    }
+    for n in workflow["nodes"]:
+        if n["name"] in by_name:
+            n["id"] = by_name[n["name"]]["id"]
+        elif n.get("type") == "n8n-nodes-base.stickyNote":
+            old = sticky_by_pos.get(tuple(n.get("position") or []))
+            if old:
+                n["id"] = old["id"]
+                n["name"] = old["name"]
+
+
+def write_workflow_export(workflow: dict) -> Path:
+    reuse_saved_ids(workflow)
+    out_path = workflow_export_path(workflow)
     # The committed export is sanitized: webhook IDs are instance-specific, so they are dropped.
     export = json.loads(json.dumps(workflow))
     for n in export["nodes"]:
         n.pop("webhookId", None)
-    out_path.write_text(json.dumps(export, ensure_ascii=False, indent=2), encoding="utf-8")
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    text = json.dumps(export, ensure_ascii=False, indent=2)
+    if not text.endswith("\n"):
+        text += "\n"
+    out_path.write_text(text, encoding="utf-8")
     print(f"wrote {out_path}")
+    return out_path
+
+
+def saved_error_workflow_id() -> str | None:
+    path = ROOT / "workflows" / "LLM_Eval_&_Prompt_Regression_Pipeline.json"
+    if not path.exists():
+        return None
+    data = json.loads(path.read_text(encoding="utf-8"))
+    return (data.get("settings") or {}).get("errorWorkflow")
+
+
+def export_only() -> None:
+    """Write workflows/*.json without calling n8n. Safe on a machine with no local n8n."""
+    write_workflow_export(build_error_workflow())
+    write_workflow_export(build_main_workflow(saved_error_workflow_id()))
+
+
+def create_or_replace(workflow: dict, existing_name_to_id: dict) -> dict:
+    name = workflow["name"]
+    write_workflow_export(workflow)
     if name in existing_name_to_id:
         wf_id = existing_name_to_id[name]
         status, data = curl_json("PUT", f"{API}/workflows/{wf_id}", workflow)
@@ -567,6 +624,9 @@ def list_workflows() -> dict:
 
 
 def main():
+    if "--export-only" in sys.argv[1:]:
+        export_only()
+        return
     existing = list_workflows()
     print("existing", existing)
     err_wf = build_error_workflow()

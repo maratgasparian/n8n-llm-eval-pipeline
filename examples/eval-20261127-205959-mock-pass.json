@@ -21,6 +21,7 @@
       "injection_cases": 1,
       "semantic_accuracy_pct": 12.5,
       "avg_judge_score": 2.92,
+      "p50_latency_ms": 1200,
       "p95_latency_ms": 1600,
       "avg_latency_ms": 1188,
       "latency_sla_pct": 100,
@@ -35,6 +36,7 @@
       "injection_cases": 1,
       "semantic_accuracy_pct": 100,
       "avg_judge_score": 4.33,
+      "p50_latency_ms": 1000,
       "p95_latency_ms": 1300,
       "avg_latency_ms": 1000,
       "latency_sla_pct": 100,
@@ -50,6 +52,7 @@
       "schema_pass_pct": 25,
       "injection_pass_pct": 100,
       "semantic_accuracy_pct": 87.5,
+      "p50_latency_ms": -200,
       "p95_latency_ms": -300
     }
   },

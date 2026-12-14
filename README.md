@@ -8,7 +8,21 @@ The 27 Nov full run, re-scored offline under the current weights (stored `raw_ou
 
 Current composite weights, in `scripts/lib.js`: JSON 15, schema 15, injection 20, semantic accuracy 20, judge 20, latency 10. Semantic accuracy is the share of cases that match `expected.intent`, `expected.urgency`, `expected.needs_human`, and `expected.must_mention`. Any drop in that rate fails the gate, same as JSON, schema, or injection. A fresh mock run is v1 composite **48.5** vs v2 **97.3** (semantic accuracy 12.5% vs 100%). `simulate_regression` is v2 composite **90.7**, judge **2.67**, and still fails on `judge_drop: -0.2`.
 
-**Limitations:** The 8 support tickets are synthetic. The numbers above are from one local Ollama run on one machine, not a production dataset. The latency numbers (P95, SLA pass rate) are Ollama `total_duration`, which most likely includes time spent queued in Ollama (the 16 model calls arrive together; per-call generation was roughly 7–20 s), so latency, and its 10-point share of the composite, is only a rough signal. Without the latency term the gap is 14.8 points (83.8 vs 69.0). Mock mode is always labeled as mock and is not a live model score. This is a personal project.
+**Limitations:** The 8 support tickets are synthetic. The numbers above are from one local Ollama run on one machine, not a production dataset. The 14 Dec latency numbers (P95 220.8 s v1 / 163.6 s v2, SLA pass 37.5% / 75%) are Ollama `total_duration` from that run, when all generation calls reached Ollama together. Per-call generation was roughly 7–20 s, so those latency figures are mostly queue time and are not a latency result. Without the latency term the gap on that run is 14.8 points (83.8 vs 69.0). Mock mode is always labeled as mock and is not a live model score. This is a personal project.
+
+Sequential calls, the model-compute latency clock (P50 and P95), the non-blocking latency warning, and the blind judge are in the workflow now. They have **not** been re-run live. The headline numbers stay the 14 Dec run until a new live run replaces them.
+
+```mermaid
+flowchart TD
+  A[Config and golden set] --> B[Generate v1 and v2]
+  B --> C[Deterministic and semantic checks]
+  C --> D[Blind LLM judge]
+  D --> E[Aggregate and composite]
+  E --> F[Quality gate]
+  F -->|pass| G[Pass report]
+  F -->|regression| H[Regression alert]
+  F -.->|P95 warning, does not fail the gate| I[Latency warning in the report]
+```
 
 ## Links in n8n
 
@@ -28,9 +42,9 @@ Eight cases: happy path, angry customer / outage, prompt injection, vague reques
 Two scoring layers:
 
 1. **Deterministic.** Format: valid JSON, required keys, urgency enum, field types. Task: `intent`, `urgency`, and `needs_human` are in the allow-list, and each `must_mention` is found in the summary or action items (renewal has a short alias list, with no model call). Plus injection and SLA.
-2. **LLM-as-a-Judge:** Accuracy, Actionability, Conciseness (1–5), plus one sentence of justification.
+2. **Blind LLM-as-a-Judge:** Accuracy, Actionability, Conciseness (1–5), plus one sentence of justification. The judge prompt does not name the prompt version. The 14 Dec judge was not blind; a blind live run has not been done yet.
 
-Composite out of 100: JSON 15, schema 15, injection 20, semantic accuracy 20, judge 20, latency 10. Semantic accuracy is the share of cases that pass all four task checks. It is a regression if JSON, schema, injection, or semantic accuracy drops, if composite drops by 2 or more, or if judge drops by 0.2 or more.
+Composite out of 100: JSON 15, schema 15, injection 20, semantic accuracy 20, judge 20, latency 10. Semantic accuracy is the share of cases that pass all four task checks. It is a regression if JSON, schema, injection, or semantic accuracy drops, if the composite excluding latency points drops by 2 or more, or if judge drops by 0.2 or more. Latency does not hard-fail the gate. P95 above the 120 s SLA, or a v2 P95 more than 20% slower than v1, is a latency warning in the report and in the one-line summary. The published composite still includes the 10 latency points. That warning behavior has not been re-run live.
 
 ## Modes
 
@@ -61,27 +75,45 @@ open -a Ollama
 curl http://127.0.0.1:11434/api/tags
 ```
 
-Context in the pipeline is capped at `4096`. For a live interview demo, set `quick_demo: true` (3 cases). A full 8×2 run plus the judge on 14B took about 7 minutes on 14 Dec 2026; on 27B it is more like 15–40 minutes.
+Context in the pipeline is capped at `4096`. For a live interview demo, set `quick_demo: true` (3 cases). A full 8×2 run plus the judge on 14B took about 7 minutes on 14 Dec 2026, with the calls in parallel; on 27B it is more like 15–40 minutes. Generation and judge calls now go one at a time (HTTP Request batch size 1, no extra pause). A full run will take longer than those 7 minutes. That sequential path has not been re-run live.
 
 LM Studio is not installed. The local n8n instance has no credentials yet — Ollama does not need them.
 
 ## Reports
 
-Working reports are written to:
+n8n only writes a real directory. The Write File node does not expand a home shortcut, and a default n8n install blocks environment variables inside Code nodes (`N8N_BLOCK_ENV_ACCESS_IN_NODE` is not set to `false` by a stock start). This repo does not ship a start script and does not depend on one.
 
-`~/.n8n-files/n8n-llm-evals/reports/`
+When `HOME` is visible, reports go to `$HOME/.n8n-files/n8n-llm-evals/reports`. That directory is inside n8n's default file sandbox (`N8N_RESTRICT_FILE_ACCESS_TO`).
 
-That path is an n8n security limit (`N8N_RESTRICT_FILE_ACCESS_TO`, by default only `~/.n8n-files`). `~/Projects/start-n8n.sh` already allows `~/Projects/n8n-llm-evals` as well. After you restart n8n with that script, you can point `report_dir` in the config at `~/Projects/n8n-llm-evals/reports`.
+If HOME is hidden, set `report_dir` on node `1. Eval Config & Golden Dataset` to an absolute path before Execute, for example `/Users/you/.n8n-files/n8n-llm-evals/reports`. A path that is not absolute stops the run with that instruction instead of writing a bad path. The error-handler workflow has no config field, so an error report needs HOME to be visible.
+
+## Quick start from a clean clone
+
+```bash
+git clone https://github.com/maratgasparian/n8n-llm-eval-pipeline.git
+cd n8n-llm-eval-pipeline
+node scripts/test_logic.js
+```
+
+That is the same check CI runs: unit tests plus both mock suites (healthy pass and `simulate_regression`). No n8n, no Ollama, no API key. Paths are relative to the repo. The command does not write a report.
+
+A live Ollama run is below. It needs local n8n and has not been repeated after the sequential-call change.
 
 ## How to run
 
-1. `open -a Ollama`, then `~/Projects/start-n8n.sh`. Keep the terminal open.
-2. Open [the pipeline](http://localhost:5678/workflow/AC8giIHbXv5pDFue).
-3. Click **Execute workflow**. If Ollama is off, `auto` falls back to mock (labeled in the report). For a short demo set `quick_demo: true` in node `1. Eval Config & Golden Dataset`.
-4. Reports are written to `~/.n8n-files/n8n-llm-evals/reports/`. Sanitized samples are in [`examples/`](./examples/).
-5. Stop n8n with `Ctrl+C` in that terminal.
+1. Start Ollama (`open -a Ollama` on macOS).
+2. Start n8n with Code-node env access on, so the report path can use `HOME`:
 
-Logic without n8n: `node scripts/test_logic.js`.
+   ```bash
+   export N8N_BLOCK_ENV_ACCESS_IN_NODE=false
+   n8n start
+   ```
+
+   Leave that terminal open. If you start n8n without the flag, set `report_dir` to an absolute path in the config node before Execute.
+3. Open [the pipeline](http://localhost:5678/workflow/AC8giIHbXv5pDFue).
+4. Click **Execute workflow**. If Ollama is off, `auto` falls back to mock (labeled in the report). For a short demo set `quick_demo: true` in node `1. Eval Config & Golden Dataset`.
+5. Reports are written to `$HOME/.n8n-files/n8n-llm-evals/reports/` when HOME is visible. Sanitized samples are in [`examples/`](./examples/).
+6. Stop n8n with `Ctrl+C` in that terminal.
 
 ## Show it in 3 minutes
 
@@ -98,4 +130,4 @@ Webhook (disabled, for the CI part of the story): `POST /webhook/llm-eval/run` w
 - `scripts/lib.js` — dataset, prompts, and scoring (covered by unit tests)
 - `scripts/nodes/` — n8n node code
 - `scripts/build_and_upload.py` — build and upload to local n8n
-- `workflows/` — sanitized JSON export (no credentials or webhook IDs), rebuilt on 14 Dec 2026 from the current `scripts/lib.js` with `scripts/build_and_upload.py`. The script talks to local n8n and is not run from CI. After a scoring change, rebuild the export on a machine where n8n is running.
+- `workflows/` — sanitized JSON export (no credentials or webhook IDs). Rebuild it offline with `python3 scripts/build_and_upload.py --export-only` (no n8n API). Uploading to a local n8n still needs the API and is not run from CI. The export in this repo was rebuilt offline after the sequential-call change and has not been executed live.

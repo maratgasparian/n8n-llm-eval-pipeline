@@ -10,6 +10,8 @@ lines.push(`- Mode: ${report.mode} (${report.mode_reason})`);
 if (report.mock) lines.push("- This is a MOCK run: the pipeline ran on fixtures because the live model was unavailable or llm_mode=mock was selected. In an interview, show the architecture first, then a live run with Ollama.");
 lines.push(`- Model: ${report.model}`);
 lines.push(`- Cases: ${report.dataset_size} × 2 versions`);
+const clockNote = latencyClockNote(report.latency_clock);
+if (clockNote) lines.push(`- ${clockNote}`);
 lines.push("");
 lines.push("## Metrics");
 lines.push("");
@@ -30,8 +32,10 @@ if (m.v1_baseline.semantic_accuracy_pct != null || m.v2_candidate.semantic_accur
   row("Semantic accuracy %", "semantic_accuracy_pct", "%");
 }
 row("Avg judge / 5", "avg_judge_score", "");
+row("P50 latency ms", "p50_latency_ms", " ms");
 row("P95 latency ms", "p95_latency_ms", " ms");
 lines.push("");
+lines.push(...latencyWarningLines(m.warnings));
 lines.push("## Cases");
 for (const c of report.cases) {
   const semanticLabel = c.semantic_pass == null ? "n/a" : c.semantic_pass;
@@ -44,5 +48,5 @@ for (const c of report.cases) {
   lines.push("");
 }
 const markdown = lines.join("\n");
-const headline = `PASS: v2 composite ${m.v2_candidate.composite_score} vs v1 ${m.v1_baseline.composite_score} (Δ ${m.delta.composite_score}). Ready for review.`;
+const headline = summarizeGate("pass", m);
 return [{ json: { report, config, headline, markdown, verdict: "pass" } }];

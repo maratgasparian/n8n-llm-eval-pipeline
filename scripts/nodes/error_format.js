@@ -28,6 +28,6 @@ const markdown = [
   "```",
   "",
 ].join("\n");
-const report_dir = defaultReportDir();
+const report_dir = resolveReportDir("");
 const path = `${report_dir}/error-${clock.stamp}.md`;
 return [{ json: { headline, markdown, report_path: path, workflow, execution_id: execution.id } }];

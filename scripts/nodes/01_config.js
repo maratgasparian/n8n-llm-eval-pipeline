@@ -15,7 +15,7 @@ const CONFIG_DEFAULTS = {
   quick_demo: false,
   simulate_regression: false,
   report_dir: defaultReportDir(),
-  regression: { composite_drop: 2, judge_drop: 0.2 },
+  regression: { composite_drop: 2, judge_drop: 0.2, latency_p95_regression_pct: 20 },
   weights: COMPOSITE_WEIGHTS,
 };
 
@@ -32,6 +32,7 @@ config.case_limit = Math.max(1, Math.min(Number(config.case_limit) || 8, DATASET
 if (!["auto", "ollama", "mock"].includes(String(config.llm_mode))) {
   throw new Error("llm_mode must be auto | ollama | mock");
 }
+config.report_dir = resolveReportDir(config.report_dir);
 
 const demoOrder = ["prompt_injection", "multilingual_renewal", "security_ato", "happy_billing", "angry_outage", "ambiguous_request", "missing_info", "enterprise_churn"];
 const byId = Object.fromEntries(DATASET.map((c) => [c.id, c]));

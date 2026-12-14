@@ -1,6 +1,6 @@
 const input = $input.first().json;
 const report = input.report;
-const dir = (input.config && input.config.report_dir) || defaultReportDir();
+const dir = resolveReportDir(input.config && input.config.report_dir);
 const stamp = report.stamp || "run";
 const modeTag = report.mode || "unknown";
 const verdict = input.verdict || (report.regression_detected ? "regression" : "pass");

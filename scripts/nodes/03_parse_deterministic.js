@@ -15,23 +15,33 @@ function readPlan(itemJson, idx) {
 }
 
 function parseOllamaHttp(http) {
-  if (!http) return { error: "empty_http_response", raw: "", duration_ms: null, usage: {}, status: null };
-  if (http.error) return { error: String(http.error), raw: "", duration_ms: null, usage: {}, status: http.statusCode || null };
+  const emptyTiming = ollamaCallTiming(null);
+  if (!http) return { error: "empty_http_response", raw: "", duration_ms: null, duration_source: null, timing: emptyTiming, usage: {}, status: null };
+  if (http.error) return { error: String(http.error), raw: "", duration_ms: null, duration_source: null, timing: emptyTiming, usage: {}, status: http.statusCode || null };
   const status = http.statusCode;
   const body = http.body != null ? http.body : http;
   if (status && (status < 200 || status >= 300)) {
-    return { error: "http_" + status + ": " + JSON.stringify(body).slice(0, 400), raw: "", duration_ms: null, usage: {}, status };
+    return { error: "http_" + status + ": " + JSON.stringify(body).slice(0, 400), raw: "", duration_ms: null, duration_source: null, timing: emptyTiming, usage: {}, status };
   }
   const message = (body && body.message) || {};
   const raw = message.content || body.response || "";
-  const duration_ms = body.total_duration != null ? body.total_duration / 1e6 : null;
+  const timing = ollamaCallTiming(body);
   const usage = {
     prompt_tokens: body.prompt_eval_count,
     completion_tokens: body.eval_count,
-    prompt_eval_duration_ms: body.prompt_eval_duration != null ? Math.round(body.prompt_eval_duration / 1e6) : null,
-    eval_duration_ms: body.eval_duration != null ? Math.round(body.eval_duration / 1e6) : null,
+    prompt_eval_duration_ms: timing.prompt_eval_duration_ms == null ? null : Math.round(timing.prompt_eval_duration_ms),
+    eval_duration_ms: timing.eval_duration_ms == null ? null : Math.round(timing.eval_duration_ms),
   };
-  return { error: raw ? null : (body.error ? String(body.error) : "empty_model_content"), raw, duration_ms, usage, status: status || 200, model: body.model };
+  return {
+    error: raw ? null : (body.error ? String(body.error) : "empty_model_content"),
+    raw,
+    duration_ms: timing.duration_ms,
+    duration_source: timing.duration_source,
+    timing,
+    usage,
+    status: status || 200,
+    model: body.model,
+  };
 }
 
 for (let i = 0; i < items.length; i++) {
@@ -39,12 +49,16 @@ for (let i = 0; i < items.length; i++) {
   const planned = readPlan(input, i);
   let raw = planned.llm_raw;
   let duration_ms = planned.latency_ns != null ? planned.latency_ns / 1e6 : null;
+  let duration_source = planned.use_live_llm ? null : "mock_fixture";
+  let timing = null;
   let usage = planned.token_usage || {};
   let http_error = null;
   if (planned.use_live_llm) {
     const parsedHttp = parseOllamaHttp(input);
     raw = parsedHttp.raw;
     duration_ms = parsedHttp.duration_ms;
+    duration_source = parsedHttp.duration_source;
+    timing = parsedHttp.timing;
     usage = parsedHttp.usage || {};
     http_error = parsedHttp.error;
   }
@@ -53,7 +67,7 @@ for (let i = 0; i < items.length; i++) {
   if (http_error) {
     det.checks.push({ id: "llm_http", pass: false, detail: http_error, weight: 0 });
   }
-  const judgePrompt = buildJudgePrompt(planned.case, planned.version, raw || "", det);
+  const judgePrompt = buildJudgePrompt(planned.case, raw || "", det);
   const judge_request = {
     model: planned.config.model,
     stream: false,
@@ -77,6 +91,10 @@ for (let i = 0; i < items.length; i++) {
       raw_output: raw,
       http_error,
       duration_ms,
+      duration_source,
+      total_duration_ms: timing ? timing.total_duration_ms : null,
+      eval_duration_ms: timing ? timing.eval_duration_ms : null,
+      prompt_eval_duration_ms: timing ? timing.prompt_eval_duration_ms : null,
       token_usage: usage,
       extracted,
       deterministic: det,

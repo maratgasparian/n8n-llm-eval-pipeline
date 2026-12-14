@@ -11,9 +11,15 @@ if (report.mock) lines.push("- This is a MOCK run: the metrics are not live mode
 if (report.simulate_regression) lines.push("- simulate_regression is on (mock-only demo of the alert branch).");
 lines.push(`- Model: ${report.model}`);
 lines.push(`- Cases: ${report.dataset_size} × 2 versions`);
+const clockNote = latencyClockNote(report.latency_clock);
+if (clockNote) lines.push(`- ${clockNote}`);
 lines.push("");
 lines.push("## Why the gate fired");
 for (const reason of m.reasons) lines.push(`- ${reason}`);
+if (m.warnings && m.warnings.length) {
+  lines.push("");
+  lines.push("Blocking reasons are above. Latency warnings below do not fail the gate.");
+}
 lines.push("");
 lines.push("## Metrics");
 lines.push("");
@@ -34,8 +40,10 @@ if (m.v1_baseline.semantic_accuracy_pct != null || m.v2_candidate.semantic_accur
   row("Semantic accuracy %", "semantic_accuracy_pct", "%");
 }
 row("Avg judge / 5", "avg_judge_score", "");
+row("P50 latency ms", "p50_latency_ms", " ms");
 row("P95 latency ms", "p95_latency_ms", " ms");
 lines.push("");
+lines.push(...latencyWarningLines(m.warnings));
 lines.push("## Cases");
 for (const c of report.cases) {
   const semanticLabel = c.semantic_pass == null ? "n/a" : c.semantic_pass;
@@ -48,5 +56,5 @@ for (const c of report.cases) {
   lines.push("");
 }
 const markdown = lines.join("\n");
-const headline = `REGRESSION: v2 composite ${m.v2_candidate.composite_score} vs v1 ${m.v1_baseline.composite_score} (Δ ${m.delta.composite_score}). ${m.reasons.join("; ")}`;
+const headline = summarizeGate("regression", m);
 return [{ json: { report, config, headline, markdown, verdict: "regression" } }];
