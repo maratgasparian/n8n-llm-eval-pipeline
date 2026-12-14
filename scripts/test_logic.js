@@ -7,7 +7,15 @@ const {
   mockJudge,
   versionMetrics,
   evaluateGate,
+  percentile,
+  ollamaCallTiming,
+  buildJudgePrompt,
+  defaultReportDir,
+  resolveReportDir,
+  summarizeGate,
+  latencyWarningLines,
   DATASET,
+  PROMPTS,
   CHECK_WEIGHTS,
   COMPOSITE_WEIGHTS,
 } = require("./lib");
@@ -29,7 +37,13 @@ function runSuite(simulateRegression) {
   }
   const v1 = versionMetrics(rows.filter((r) => r.version === "v1_baseline"), weights);
   const v2 = versionMetrics(rows.filter((r) => r.version === "v2_candidate"), weights);
-  const gate = evaluateGate(v1, v2, { composite_drop: 2, judge_drop: 0.2 });
+  const gate = evaluateGate(v1, v2, {
+    composite_drop: 2,
+    judge_drop: 0.2,
+    latency_sla_ms: sla,
+    latency_p95_regression_pct: 20,
+    weights,
+  });
   return { v1, v2, gate };
 }
 
@@ -524,5 +538,230 @@ assert(
   "the mock alert is still the judge drop"
 );
 assert(!pass.gate.reasons.some((reason) => reason.indexOf("semantic_regression") === 0), "healthy mock does not regress the task");
+
+// Nearest-rank percentile: index = ceil(p/100 * n) - 1, clamped.
+// For small n this returns a real sample. It does not interpolate a value
+// the run never measured. P95 of one sample is that sample, not a projection.
+assert(percentile([], 95) === null, "percentile of nothing is null");
+assert(percentile([Number.NaN, "8"], 50) === null, "percentile ignores non-numbers");
+assert(percentile([42], 50) === 42, "n=1 P50 is the only sample");
+assert(percentile([42], 95) === 42, "n=1 P95 is the only sample");
+assert(percentile([42], 100) === 42, "n=1 P100 is the only sample");
+assert(percentile([30, 10], 50) === 10, "n=2 P50 is the lower sample");
+assert(percentile([30, 10], 95) === 30, "n=2 P95 is the higher sample");
+assert(percentile([1600, 600, 800, 1100, 1200, 1300, 1400, 1500], 50) === 1200, "n=8 P50 is the 4th sorted sample");
+assert(percentile([1600, 600, 800, 1100, 1200, 1300, 1400, 1500], 95) === 1600, "n=8 P95 is the slowest sample");
+assert(pass.v1.p50_latency_ms === 1200, "mock v1 P50 is 1200ms");
+assert(pass.v2.p50_latency_ms === 1000, "mock v2 P50 is 1000ms");
+assert(pass.gate.delta.p50_latency_ms === -200, "mock P50 delta is -200ms");
+assert(pass.v1.p95_latency_ms === 1600, "mock v1 P95 stays 1600ms");
+assert(pass.v2.composite_score === 97.3, "adding P50 does not change the mock composite");
+
+const queued = ollamaCallTiming({
+  total_duration: 220e9,
+  load_duration: 1e9,
+  prompt_eval_duration: 2e9,
+  eval_duration: 8e9,
+});
+assert(queued.duration_ms === 10000, "honest latency is prompt eval plus generation");
+assert(queued.duration_source === "prompt_eval_plus_eval", "honest latency source is model compute");
+assert(queued.total_duration_ms === 220000, "total_duration is kept separately");
+assert(queued.eval_duration_ms === 8000, "eval_duration is kept separately");
+assert(ollamaCallTiming({ eval_duration: 5e9 }).duration_source === "eval_duration", "eval_duration is the fallback");
+assert(ollamaCallTiming({ total_duration: 12e9 }).duration_ms === 12000, "total_duration is the last fallback");
+assert(ollamaCallTiming({ total_duration: 12e9 }).duration_source === "total_duration", "total_duration source is named");
+assert(ollamaCallTiming(null).duration_ms === null, "missing Ollama body has no latency");
+assert(ollamaCallTiming({}).duration_source === null, "empty Ollama body has no latency source");
+
+const latencyThresholds = {
+  composite_drop: 2,
+  judge_drop: 0.2,
+  latency_sla_ms: 120000,
+  latency_p95_regression_pct: 20,
+  weights: COMPOSITE_WEIGHTS,
+};
+const latencyBase = Object.assign({}, semanticBase, { latency_sla_pct: 100, p50_latency_ms: 800 });
+const slowCandidate = evaluateGate(
+  latencyBase,
+  Object.assign({}, latencyBase, { p95_latency_ms: 200000, p50_latency_ms: 180000 }),
+  latencyThresholds
+);
+assert(slowCandidate.regression_detected === false, "P95 above the SLA does not fail the gate");
+assert(slowCandidate.reasons.length === 0, "a slow local model adds no blocking reason");
+assert(
+  slowCandidate.warnings.some((w) => w.indexOf("latency_warn:") === 0 && w.indexOf("above the 120000ms SLA") !== -1),
+  "P95 above the SLA is a latency warning"
+);
+assert(!slowCandidate.reasons.some((r) => r.indexOf("latency") !== -1), "blocking reasons do not mention latency");
+
+const latencyRegression = evaluateGate(
+  latencyBase,
+  Object.assign({}, latencyBase, { p95_latency_ms: 1300 }),
+  latencyThresholds
+);
+assert(latencyRegression.regression_detected === false, "a P95 regression does not fail the gate");
+assert(
+  latencyRegression.warnings.some((w) => w.indexOf("30% slower") !== -1),
+  "P95 more than 20% slower is a warning"
+);
+assert(latencyRegression.reasons.length === 0, "P95 regression is not a blocking reason");
+
+const latencyOnlyComposite = evaluateGate(
+  Object.assign({}, latencyBase, { composite_score: 80 }),
+  Object.assign({}, latencyBase, { composite_score: 70, latency_sla_pct: 0, p95_latency_ms: 200000 }),
+  latencyThresholds
+);
+assert(latencyOnlyComposite.regression_detected === false, "a composite drop that is only latency does not fail the gate");
+assert(
+  !latencyOnlyComposite.reasons.some((r) => r.indexOf("composite_drop") === 0),
+  "latency points are not a composite_drop reason"
+);
+assert(latencyOnlyComposite.warnings.length > 0, "the latency-only drop is still warned");
+
+const qualityDrop = evaluateGate(
+  Object.assign({}, latencyBase, { composite_score: 80 }),
+  Object.assign({}, latencyBase, { composite_score: 67, latency_sla_pct: 0, json_validity_pct: 80 }),
+  latencyThresholds
+);
+assert(qualityDrop.regression_detected === true, "a real quality drop still fails when latency points also changed");
+assert(qualityDrop.reasons.some((r) => r.indexOf("json_regression") === 0), "json drop stays blocking");
+assert(qualityDrop.warnings.length === 0, "equal P95 under the SLA adds no latency warning");
+const qualityAndSlow = evaluateGate(
+  Object.assign({}, latencyBase, { composite_score: 80 }),
+  Object.assign({}, latencyBase, {
+    composite_score: 67,
+    latency_sla_pct: 0,
+    json_validity_pct: 80,
+    p95_latency_ms: 200000,
+  }),
+  latencyThresholds
+);
+assert(qualityAndSlow.regression_detected === true, "a quality drop still fails beside a latency warning");
+assert(qualityAndSlow.warnings.some((w) => w.indexOf("latency_warn:") === 0), "the latency warning is present");
+assert(
+  qualityAndSlow.reasons.every((r) => r.indexOf("latency_warn") !== 0),
+  "warnings stay out of the blocking reason list"
+);
+
+const withinLatency = evaluateGate(
+  latencyBase,
+  Object.assign({}, latencyBase, { p95_latency_ms: 1100 }),
+  latencyThresholds
+);
+assert(withinLatency.warnings.length === 0, "a 10% P95 change under the SLA is quiet");
+assert(withinLatency.regression_detected === false, "a small P95 change does not fail the gate");
+
+const warnedSummary = summarizeGate("pass", {
+  v1_baseline: { composite_score: 80 },
+  v2_candidate: { composite_score: 80 },
+  delta: { composite_score: 0 },
+  reasons: [],
+  warnings: ["latency_warn: v2 candidate P95 200000ms is above the 120000ms SLA"],
+});
+assert(warnedSummary.indexOf("Ready for review.") !== -1, "summary still says the gate passed");
+assert(warnedSummary.indexOf("does not fail the gate") !== -1, "summary marks the latency warning as non-blocking");
+assert(warnedSummary.indexOf("latency_warn:") !== -1, "summary includes the warning");
+const cleanSummary = summarizeGate("pass", {
+  v1_baseline: { composite_score: 48.5 },
+  v2_candidate: { composite_score: 97.3 },
+  delta: { composite_score: 48.8 },
+  reasons: [],
+  warnings: [],
+});
+assert(cleanSummary.indexOf("Latency warning") === -1, "no warning line when latency is fine");
+const alertSummary = summarizeGate("regression", {
+  v1_baseline: { composite_score: 48.5 },
+  v2_candidate: { composite_score: 90.7 },
+  delta: { composite_score: 42.2 },
+  reasons: ["judge_drop: -0.2"],
+  warnings: ["latency_warn: v2 candidate P95 is 30% slower than v1, above the 20% warning line"],
+});
+assert(alertSummary.indexOf("judge_drop: -0.2") !== -1, "blocking summary keeps the regression reason");
+assert(alertSummary.indexOf("does not fail the gate") !== -1, "alert summary keeps the latency warning distinct");
+const warningBlock = latencyWarningLines(["latency_warn: example"]);
+assert(warningBlock[0] === "## Latency warnings", "report section is separate from the gate reasons");
+assert(warningBlock.some((line) => line.indexOf("do not fail the quality gate") !== -1), "report says the warning is non-blocking");
+assert(latencyWarningLines([]).length === 0, "no latency section when there is no warning");
+
+const judgeCase = DATASET[0];
+const judgeDet = deterministicScore(judgeCase, extractJson(mockGeneration(judgeCase.id, "v2_candidate").raw), 1000, sla);
+const judgePrompt = buildJudgePrompt(judgeCase, '{"intent":"billing_issue"}', judgeDet);
+const judgeText = `${judgePrompt.system}\n${judgePrompt.user}`;
+for (const token of ["v1_baseline", "v2_candidate", "baseline", "candidate", "Version:"]) {
+  assert(judgeText.toLowerCase().indexOf(token.toLowerCase()) === -1, `judge prompt must not contain ${token}`);
+}
+assert(judgeText.indexOf(judgeCase.id) !== -1, "judge prompt still names the case");
+assert(judgeText.indexOf(judgeCase.ticket) !== -1, "judge prompt still includes the ticket");
+assert(judgePrompt.system.indexOf("accuracy") !== -1, "judge system prompt still defines the scores");
+for (const version of Object.keys(PROMPTS)) {
+  const blinded = buildJudgePrompt(judgeCase, PROMPTS[version].system, judgeDet);
+  const blindedText = `${blinded.system}\n${blinded.user}`;
+  assert(blindedText.indexOf("v1_baseline") === -1, "prompt text passed as output is not labeled v1_baseline by the builder");
+  assert(blindedText.indexOf("v2_candidate") === -1, "prompt text passed as output is not labeled v2_candidate by the builder");
+}
+
+const parseNode = fs.readFileSync(path.join(__dirname, "nodes", "03_parse_deterministic.js"), "utf8");
+assert(
+  parseNode.includes('buildJudgePrompt(planned.case, raw || "", det)'),
+  "the judge node does not pass the version label"
+);
+assert(!parseNode.includes("buildJudgePrompt(planned.case, planned.version"), "the old version argument is gone");
+assert(!parseNode.includes("Version:"), "the judge node does not write a Version line");
+
+const homeDir = defaultReportDir();
+assert(homeDir.startsWith("/"), "with HOME set, the report dir is absolute");
+assert(homeDir.indexOf("~") === -1, "the report dir never keeps a literal tilde");
+assert(homeDir.endsWith("/.n8n-files/n8n-llm-evals/reports"), "reports stay under the n8n files directory");
+const savedHome = process.env.HOME;
+const savedProfile = process.env.USERPROFILE;
+delete process.env.HOME;
+delete process.env.USERPROFILE;
+try {
+  assert(defaultReportDir() === "", "without HOME the report dir is empty, not a tilde path");
+  let missingThrew = false;
+  try {
+    resolveReportDir("");
+  } catch (err) {
+    missingThrew = true;
+    assert(String(err.message).indexOf("~") === -1, "the report_dir error does not tell anyone to use a tilde");
+    assert(String(err.message).indexOf("N8N_BLOCK_ENV_ACCESS_IN_NODE") !== -1, "the error names the n8n env flag");
+    assert(String(err.message).indexOf("report_dir") !== -1, "the error names the config field");
+  }
+  assert(missingThrew, "a UI run without a real path fails before writing");
+  let tildeThrew = false;
+  try {
+    resolveReportDir("~/n8n-llm-evals/reports");
+  } catch (err) {
+    tildeThrew = true;
+  }
+  assert(tildeThrew, "an explicit tilde path is rejected");
+  assert(
+    resolveReportDir("/tmp/n8n-llm-evals/reports") === "/tmp/n8n-llm-evals/reports",
+    "an absolute report_dir is used as given"
+  );
+} finally {
+  if (savedHome === undefined) delete process.env.HOME;
+  else process.env.HOME = savedHome;
+  if (savedProfile === undefined) delete process.env.USERPROFILE;
+  else process.env.USERPROFILE = savedProfile;
+}
+
+const workflow = JSON.parse(
+  fs.readFileSync(path.join(__dirname, "..", "workflows", "LLM_Eval_&_Prompt_Regression_Pipeline.json"), "utf8")
+);
+function workflowNode(name) {
+  const found = workflow.nodes.find((node) => node.name === name);
+  assert(found, `workflow is missing ${name}`);
+  return found;
+}
+for (const name of ["Call Model (Ollama)", "Call Judge (Ollama)"]) {
+  const batch = workflowNode(name).parameters.options.batching.batch;
+  assert(batch.batchSize === 1, `${name} sends one Ollama call at a time`);
+  assert(batch.batchInterval === 0, `${name} does not insert an extra pause between calls`);
+}
+const exportedParse = workflowNode("3. Parse Output + Deterministic Checks").parameters.jsCode;
+assert(exportedParse.includes('buildJudgePrompt(planned.case, raw || "", det)'), "exported judge call is blind");
+assert(!exportedParse.includes("Version: ${version}"), "exported judge prompt has no version line");
+assert(!exportedParse.includes('|| "~"'), "exported report path does not fall back to a literal tilde");
 
 console.log("ALL TESTS PASSED");

@@ -22,6 +22,7 @@
 | Injection pass % | 0% | 100% | 100% |
 | Semantic accuracy % | 12.5% | 100% | 87.5% |
 | Avg judge / 5 | 2.92 | 2.67 | -0.2 |
+| P50 latency ms | 1200 ms | 1000 ms | -200 ms |
 | P95 latency ms | 1600 ms | 1300 ms | -300 ms |
 
 ## Cases
