@@ -25,6 +25,10 @@ flowchart TD
   F -.->|Slow response time| I[Warning only, does not block]
 ```
 
+Here is the same flow as an n8n workflow. Each colored note on the canvas explains one stage.
+
+![n8n workflow canvas: triggers, prompt runs, checks, LLM judge, release gate and report](./assets/n8n-workflow-canvas.png)
+
 ## Latest live test results
 
 Run on 14 Dec 2026 at 12:27 (Europe/Rome) using synthetic demo tickets on a local `qwen2.5:14b` model via Ollama (32 calls sent one at a time, 6 min 45 s total, 0 errors, release gate **PASS**).
@@ -41,6 +45,10 @@ See the [Markdown report](./examples/eval-20261214-122742-ollama-pass.md) or [JS
 | Slowest responses (P95 latency) | 24.3 s | 17.8 s |
 
 The quality gate passes with no latency warning.
+
+This is the top of the report the pipeline wrote for that run:
+
+![Eval report for the 14 Dec 2026 live run: PASS verdict and v1 vs v2 metrics table](./assets/eval-report-pass.png)
 
 <details>
 <summary>Earlier runs and mock snapshots</summary>
