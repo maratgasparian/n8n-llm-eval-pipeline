@@ -994,7 +994,6 @@
     "saveDataErrorExecution": "all",
     "saveDataSuccessExecution": "all",
     "saveManualExecutions": true,
-    "executionTimeout": 7200,
-    "errorWorkflow": "tPpLXl0HpI43n4fJ"
+    "executionTimeout": 7200
   }
 }

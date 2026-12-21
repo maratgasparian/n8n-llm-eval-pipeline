@@ -103,7 +103,7 @@ def if_true(left: str, *, name: str, position):
                 },
                 "conditions": [
                     {
-                        "id": uid(),
+                        "id": str(uuid.uuid5(uuid.NAMESPACE_URL, f"n8n-llm-eval:{name}:{left}")),
                         "leftValue": left,
                         "rightValue": "",
                         "operator": {"type": "boolean", "operation": "true", "singleValue": True},
@@ -577,7 +577,14 @@ def reuse_saved_ids(workflow: dict) -> None:
     }
     for n in workflow["nodes"]:
         if n["name"] in by_name:
-            n["id"] = by_name[n["name"]]["id"]
+            old_node = by_name[n["name"]]
+            n["id"] = old_node["id"]
+            old_conds = ((old_node.get("parameters") or {}).get("conditions") or {}).get("conditions")
+            new_conds = ((n.get("parameters") or {}).get("conditions") or {}).get("conditions")
+            if isinstance(old_conds, list) and isinstance(new_conds, list):
+                for idx, cond in enumerate(new_conds):
+                    if idx < len(old_conds) and isinstance(old_conds[idx], dict) and old_conds[idx].get("id"):
+                        cond["id"] = old_conds[idx]["id"]
         elif n.get("type") == "n8n-nodes-base.stickyNote":
             old = sticky_by_pos.get(tuple(n.get("position") or []))
             if old:
@@ -588,10 +595,12 @@ def reuse_saved_ids(workflow: dict) -> None:
 def write_workflow_export(workflow: dict) -> Path:
     reuse_saved_ids(workflow)
     out_path = workflow_export_path(workflow)
-    # The committed export is sanitized: webhook IDs are instance-specific, so they are dropped.
+    # The committed export is sanitized: webhook IDs and errorWorkflow IDs are instance-specific.
     export = json.loads(json.dumps(workflow))
     for n in export["nodes"]:
         n.pop("webhookId", None)
+    if isinstance(export.get("settings"), dict):
+        export["settings"].pop("errorWorkflow", None)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     text = json.dumps(export, ensure_ascii=False, indent=2)
     if not text.endswith("\n"):
@@ -601,18 +610,10 @@ def write_workflow_export(workflow: dict) -> Path:
     return out_path
 
 
-def saved_error_workflow_id() -> str | None:
-    path = ROOT / "workflows" / "LLM_Eval_&_Prompt_Regression_Pipeline.json"
-    if not path.exists():
-        return None
-    data = json.loads(path.read_text(encoding="utf-8"))
-    return (data.get("settings") or {}).get("errorWorkflow")
-
-
 def export_only() -> None:
     """Write workflows/*.json without calling n8n. Safe on a machine with no local n8n."""
     write_workflow_export(build_error_workflow())
-    write_workflow_export(build_main_workflow(saved_error_workflow_id()))
+    write_workflow_export(build_main_workflow(None))
 
 
 def create_or_replace(workflow: dict, existing_name_to_id: dict) -> dict:
