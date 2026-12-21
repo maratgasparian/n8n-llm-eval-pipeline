@@ -1,12 +1,24 @@
 # Example reports
 
-These are sanitized copies of real local n8n runs. The tickets are synthetic demo data. Personal paths, webhook IDs, and secrets were removed.
+Sanitized outputs from local n8n runs. All tickets are synthetic demo data, and personal paths, webhook IDs, and secrets have been removed.
 
-- `eval-20261214-122742-ollama-pass.md` / `.json`: the latest full live run (14 Dec 2026, 12:27, 8 cases × 2 versions, `qwen2.5:14b`, PASS), with Ollama calls strictly one at a time. It uses the current scoring: semantic accuracy, model-compute latency (P50/P95), and a blind judge. Composite 79.2 vs 93.5, semantic accuracy 12.5% vs 75%, judge 4.17 vs 4.63.
-- `eval-20261214-105324-ollama-pass.md` / `.json`: an earlier full live run the same morning (10:53). Composite 72.8 vs 91.3. Its latency is Ollama `total_duration` (mostly queue time), and it has no P50 row.
-- `eval-20261127-213546-ollama-pass.md` / `.json`: an earlier full live run (27 Nov 2026, PASS), from before semantic accuracy was added.
-- `eval-20261127-211721-ollama-pass.md` / `.json`: an earlier live quick demo (27 Nov 2026, 3 cases, PASS).
-- `eval-20261127-205959-mock-pass.md` / `.json`: mock pass.
-- `eval-20261127-210034-mock-regression.md` / `.json`: mock regression (alert path).
+## Canonical runs
 
-The 14 Dec files are n8n output, and the only change is that the home folder in `config.report_dir` is shown as `~`. The 10:53 run has no P50 row. The 27 Nov markdown was re-rendered in English from the stored JSON. The 27 Nov live JSON files were not rewritten, and their metric numbers were not changed. The two 27 Nov live JSON files do not include semantic accuracy, so that row is missing there. The mock metric blocks are the CI snapshot, and composites are unchanged. `p50_latency_ms` was added from the same fixture timings (nearest-rank: v1 1200 ms, v2 1000 ms). The mock markdown tables include that row; they are not a new run.
+- Latest live run (14 Dec 2026, 12:27 Europe/Rome, PASS) ([Markdown](./eval-20261214-122742-ollama-pass.md), [JSON](./eval-20261214-122742-ollama-pass.json)).
+  8 cases x 2 versions on `qwen2.5:14b` through local Ollama, sent one request at a time. Uses current scoring (semantic accuracy, model-compute P50/P95 latency, blind judge). Composite 79.2 vs 93.5, semantic accuracy 12.5% vs 75%, judge 4.17 vs 4.63.
+- Mock pass, CI snapshot ([Markdown](./eval-20261127-205959-mock-pass.md), [JSON](./eval-20261127-205959-mock-pass.json)).
+  Healthy mock fixtures, PASS. Composite 48.5 vs 97.3, semantic accuracy 12.5% vs 100%.
+- Mock regression, CI snapshot, alert branch ([Markdown](./eval-20261127-210034-mock-regression.md), [JSON](./eval-20261127-210034-mock-regression.json)).
+  `simulate_regression: true`, FAIL on `judge_drop: -0.2`. Composite 48.5 vs 90.7, v2 judge 2.67.
+
+## Archive
+
+Earlier runs live in [`archive/`](./archive/) for traceability:
+
+- 14 Dec 2026, 10:53 live run, PASS ([Markdown](./archive/eval-20261214-105324-ollama-pass.md), [JSON](./archive/eval-20261214-105324-ollama-pass.json)). Composite 72.8 vs 91.3, semantic accuracy 12.5% vs 75%, judge 4.13 vs 4.71. Measured Ollama `total_duration` (mostly queue time) and has no P50 row.
+- 27 Nov 2026 full live run, PASS ([Markdown](./archive/eval-20261127-213546-ollama-pass.md), [JSON](./archive/eval-20261127-213546-ollama-pass.json)). Pre-semantic-accuracy run (format-only composite 89.8 vs 89.5, offline re-scored with semantic accuracy 74 vs 85.1).
+- 27 Nov 2026 quick demo, 3 cases, PASS ([Markdown](./archive/eval-20261127-211721-ollama-pass.md), [JSON](./archive/eval-20261127-211721-ollama-pass.json)).
+
+## Notes on stored files
+
+The 14 Dec files are direct n8n outputs with only the home directory in `config.report_dir` shortened to `~`. The 27 Nov Markdown files were re-rendered in English from their stored JSON without changing any metric numbers, and their JSON files do not contain a semantic accuracy field. The mock JSON files match the CI fixture snapshot in `scripts/test_logic.js`, with `p50_latency_ms` derived from the same fixture timings (nearest-rank: v1 1200 ms, v2 1000 ms).
