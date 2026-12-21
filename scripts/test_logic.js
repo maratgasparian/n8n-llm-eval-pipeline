@@ -778,5 +778,7 @@ const exportedParse = workflowNode("3. Parse Output + Deterministic Checks").par
 assert(exportedParse.includes('buildJudgePrompt(planned.case, raw || "", det)'), "exported judge call is blind");
 assert(!exportedParse.includes("Version: ${version}"), "exported judge prompt has no version line");
 assert(!exportedParse.includes('|| "~"'), "exported report path does not fall back to a literal tilde");
+assert(!(workflow.settings || {}).errorWorkflow, "exported workflow has no instance-specific errorWorkflow ID");
+assert(!workflow.nodes.some((n) => "webhookId" in n), "exported workflow has no instance-specific webhookId");
 
 console.log("ALL TESTS PASSED");
